@@ -2,6 +2,7 @@
 !.gitignore
 !/zsh
 /zsh/.zshrc.zwc
+/zsh/local.zsh
 !/nvim
 nvim/lazy-lock.json
 !/nixos

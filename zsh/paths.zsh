@@ -28,3 +28,6 @@ if [[ $OSTYPE == darwin* ]]; then
 
   unset _rift_brew _rift_candidate _rift_dir
 fi
+
+# Ensure user-local binaries (e.g. uv, agy) remain prioritized in interactive shells.
+[[ -d "$HOME/.local/bin" ]] && path=("$HOME/.local/bin" $path)
