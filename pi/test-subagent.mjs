@@ -60,6 +60,7 @@ function parent({ limits = [ext.limiter(4), ext.limiter(4)], sandbox = (command)
   const sessionDir = join(base, `sessions-${sessions}`);
   const sessionManager = file ? sdk.SessionManager.create(cwd, sessionDir) : sdk.SessionManager.inMemory(cwd);
   const notices = [];
+  const records = []; // what pi.appendUsage was given
   const ctx = { cwd, sessionManager, modelRegistry: { runtime, find: (provider, id) => runtime.getModel(provider, id) },
     ui: { notify: (message, level) => notices.push([message, level]) } };
   const options = { depth: 0, root, models: MODELS, limits, sandbox };
@@ -68,18 +69,20 @@ function parent({ limits = [ext.limiter(4), ext.limiter(4)], sandbox = (command)
     const handlers = new Map();
     const commands = new Map();
     ext.subagents(options)({ registerTool: (tool) => tools.set(tool.name, tool), on: (event, handler) => handlers.set(event, handler),
-      registerCommand: (name, command) => commands.set(name, command), getAllTools: () => [] });
+      registerCommand: (name, command) => commands.set(name, command), getAllTools: () => [],
+      appendUsage: (record) => records.push(record) });
     const call = (tasks, signal) => tools.get("subagent").execute("call", { tasks }, signal, undefined, ctx);
     const fire = (event, fields = {}) => handlers.get(event)({ type: event, ...fields }, ctx);
     return { tools, handlers, commands, call, fire };
   };
-  return { cwd, root, sessionDir, sessionManager, ctx, notices, load,
+  return { cwd, root, sessionDir, sessionManager, ctx, notices, records, load,
     childDir: () => join(root, sessionManager.getSessionId()) };
 }
 
 const header = (file) => JSON.parse(readFileSync(file, "utf8").split("\n", 1)[0]);
+const entries = (file) => readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line));
 /** Tokens the replies in a session file used; the faux provider counts them itself. */
-const tokens = (file) => readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line))
+const tokens = (file) => entries(file)
   .filter((entry) => entry.type === "message" && entry.message.role === "assistant")
   .reduce((sum, entry) => sum + entry.message.usage.totalTokens, 0);
 
@@ -143,13 +146,22 @@ test("inside the real sandbox a command writes its own directory but nothing els
   assert.notEqual(result.status, 0);
 });
 
-test("usage adds every reply and the nested work tool results report", () => {
-  const total = ext.addUsage(ext.emptyUsage(), [
-    { role: "user", usage: USAGE }, { role: "assistant", usage: USAGE }, { role: "toolResult" },
-    { role: "toolResult", usage: USAGE },
-  ]);
-  assert.equal(total.totalTokens, 200);
-  assert.equal(Math.round(total.cost.total * 1000), 20);
+test("a child's replies and recorded usage count under their model; tool results and summaries apart", () => {
+  const byModel = new Map();
+  const other = ext.emptyUsage();
+  ext.childUsage([
+    { type: "message", message: { role: "user" } },
+    { type: "message", message: { role: "assistant", provider: "p", model: "m", usage: USAGE } },
+    { type: "message", message: { role: "assistant", provider: "p", model: "auto", responseModel: "m", usage: USAGE } },
+    { type: "usage", kind: "subagent", provider: "q", model: "n", usage: USAGE },
+    { type: "message", message: { role: "toolResult" } },
+    { type: "message", message: { role: "toolResult", usage: USAGE } },
+    { type: "compaction", usage: USAGE },
+  ], byModel, other);
+  assert.deepEqual([...byModel.values()].map(({ provider, model, usage }) => [provider, model, usage.totalTokens]),
+    [["p", "m", 200], ["q", "n", 100]]);
+  assert.equal(Math.round(byModel.get("p/m").usage.cost.total * 1000), 20);
+  assert.equal(other.totalTokens, 200);
 });
 
 test("startup cleanup drops folders whose parent session is gone; /subagent-clean drops other sessions' directories", () => {
@@ -180,7 +192,10 @@ test("parallel children answer in one result, each with its tier's tools, outsid
   assert.equal(result.content[0].text, "[a1 · flash high · read · 0 次工具调用]\nanswer: alpha\n\n"
     + "[a2 · flash high · write · 0 次工具调用]\nanswer: beta");
   assert.equal(result.isError, false);
-  assert.equal(result.usage.totalTokens, tokens(join(p.childDir(), "a1.jsonl")) + tokens(join(p.childDir(), "a2.jsonl")));
+  assert.equal(result.usage, undefined);
+  assert.deepEqual(p.records.map(({ kind, provider, model, note, usage }) => [kind, provider, model, note, usage.totalTokens]),
+    ["a1", "a2"].map((id) => ["subagent", "faux-test", "fast", id, tokens(join(p.childDir(), `${id}.jsonl`))]));
+  assert.ok(p.records[0].usage.totalTokens > 0);
   const byTask = Object.fromEntries(requests.map((request) => [request.text, request]));
   assert.deepEqual(byTask.alpha.tools, ["read", "grep", "find", "ls", "bash", "subagent"]);
   assert.deepEqual(byTask.beta.tools, ["read", "bash", "edit", "write", "grep", "find", "ls", "subagent"]);
@@ -241,7 +256,12 @@ test("a child can start its own children, but they cannot go deeper", async () =
   const grandchild = join(p.root, header(child).id, "a1.jsonl");
   assert.equal(header(grandchild).parentSession, child);
   assert.ok(tokens(grandchild) > 0);
-  assert.equal(result.usage.totalTokens, tokens(child) + tokens(grandchild)); // the child's two replies and the grandchild's one
+  // The child records its child's usage in its own session; the parent gets both under the model, once.
+  assert.deepEqual(entries(child).filter((entry) => entry.type === "usage").map(({ kind, model, note, usage }) =>
+    [kind, model, note, usage.totalTokens]), [["subagent", "fast", "a1", tokens(grandchild)]]);
+  assert.equal(result.usage, undefined);
+  assert.deepEqual(p.records.map(({ model, note, usage }) => [model, note, usage.totalTokens]),
+    [["fast", "a1", tokens(child) + tokens(grandchild)]]); // the child's two replies and the grandchild's one
 });
 
 test("the read tier's bash runs through the sandbox and refuses to run without one; the write tier's does not", async () => {

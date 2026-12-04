@@ -42,3 +42,15 @@
        let names: string[] = []
        try {
          names = await readdir(dirPath)
+@@ -343,8 +350,9 @@
+       else if (message.role === 'toolResult') add(message.usage, false, isToday)
+       continue
+     }
+-    // Compaction and branch summaries bill a model call of their own.
+-    if (entry.type === 'compaction' || entry.type === 'branch_summary') {
++    // Compaction and branch summaries bill a model call of their own; usage entries
++    // (pi.appendUsage, e.g. a subagent's) carry usage no message in this session does.
++    if (entry.type === 'compaction' || entry.type === 'branch_summary' || entry.type === 'usage') {
+       add(entry.usage, false, isToday)
+     }
+   }

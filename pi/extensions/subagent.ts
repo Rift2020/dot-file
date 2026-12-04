@@ -16,6 +16,10 @@
  * the tool call and its result. A parent without a session file keeps its children in memory and their
  * directories in the system temp dir, deleted when it ends. On start, folders whose parent session file
  * is gone are deleted; /subagent-clean deletes the child directories of every other session.
+ *
+ * What a child costs, its own children included, is recorded in the parent with pi.appendUsage under the
+ * model that ran it, so /session lists it per model. Pi's footer counts it, and so does statusline with
+ * the dotfiles patch.
  */
 import { execFile } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, rmSync, statSync } from "node:fs";
@@ -50,6 +54,12 @@ interface Task { task: string; model?: string; thinking?: string; tools?: Tier; 
 interface Child { session: AgentSession; choice: Choice; busy: boolean }
 type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number; totalTokens: number;
   cost: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number } };
+interface ModelUsage { provider: string; model: string; usage: Usage }
+/** The session entry fields that carry usage. */
+interface Billed {
+  type: string; provider?: string; model?: string; usage?: Partial<Usage>;
+  message?: { role?: string; provider?: string; model?: string; responseModel?: string; usage?: Partial<Usage> };
+}
 export interface Options {
   depth: number;
   root: string;
@@ -126,15 +136,29 @@ export function emptyUsage(): Usage {
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 }
 
-/** Adds what the messages cost: every reply, plus the nested work their tool results report. */
-export function addUsage(total: Usage, messages: ReadonlyArray<{ role?: string; usage?: Partial<Usage> }>): Usage {
-  for (const message of messages) {
-    const usage = message.role === "assistant" || message.role === "toolResult" ? message.usage : undefined;
-    if (!usage) continue;
-    for (const key of ["input", "output", "cacheRead", "cacheWrite", "totalTokens"] as const) total[key] += usage[key] ?? 0;
-    for (const key of Object.keys(total.cost) as Array<keyof Usage["cost"]>) total.cost[key] += usage.cost?.[key] ?? 0;
-  }
+export function addUsage(total: Usage, usage: Partial<Usage>): Usage {
+  for (const key of ["input", "output", "cacheRead", "cacheWrite", "totalTokens"] as const) total[key] += usage[key] ?? 0;
+  for (const key of Object.keys(total.cost) as Array<keyof Usage["cost"]>) total.cost[key] += usage.cost?.[key] ?? 0;
   return total;
+}
+
+/**
+ * Adds what a child's new session entries cost. Its replies, and the usage its own subagents recorded, go
+ * to `byModel` under the model that ran them; what a tool result or a summary reports goes to `other`.
+ */
+export function childUsage(entries: ReadonlyArray<Billed>, byModel: Map<string, ModelUsage>, other: Usage): void {
+  const add = (provider = "", model = "", usage: Partial<Usage>) => {
+    let item = byModel.get(`${provider}/${model}`);
+    if (!item) byModel.set(`${provider}/${model}`, item = { provider, model, usage: emptyUsage() });
+    addUsage(item.usage, usage);
+  };
+  for (const entry of entries) {
+    const message = entry.type === "message" ? entry.message : undefined;
+    if (message?.role === "assistant" && message.usage) add(message.provider, message.responseModel ?? message.model, message.usage);
+    else if (entry.type === "usage" && entry.usage) add(entry.provider, entry.model, entry.usage);
+    else if (message?.role === "toolResult" && message.usage) addUsage(other, message.usage);
+    else if ((entry.type === "compaction" || entry.type === "branch_summary") && entry.usage) addUsage(other, entry.usage);
+  }
 }
 
 /** The parent session a child session file names in its header. */
@@ -295,9 +319,9 @@ export function subagents(options: Options) {
         const seen = new Set<string>();
         const jobs = (params.tasks as Task[]).map((task) => ({
           task, id: task.followUp ?? `a${next++}`, label: "", calls: 0, current: undefined as string | undefined,
-          started: 0, state: "排队中", text: "", ok: false,
+          started: 0, state: "排队中", text: "", ok: false, usage: new Map<string, ModelUsage>(),
         }));
-        const total = emptyUsage();
+        const other = emptyUsage();
 
         const run = async (job: (typeof jobs)[number]) => {
           if (seen.has(job.id)) throw new Error(`同一次调用里 ${job.id} 出现了两次`);
@@ -318,6 +342,7 @@ export function subagents(options: Options) {
             job.label = `${choice.model} ${session.thinkingLevel} · ${choice.tools}`;
             job.state = "运行中";
             const before = session.messages.length;
+            const billed = session.sessionManager.getEntries().length;
             const unsubscribe = session.subscribe((event) => {
               if (event.type === "tool_execution_start") {
                 job.calls++;
@@ -332,9 +357,9 @@ export function subagents(options: Options) {
               unsubscribe();
               signal?.removeEventListener("abort", stop);
               child.busy = false;
+              childUsage(session.sessionManager.getEntries().slice(billed) as Billed[], job.usage, other);
             }
             const added = session.messages.slice(before);
-            addUsage(total, added as never);
             const last = added.filter((message) => message.role === "assistant").at(-1) as
               { stopReason?: string; errorMessage?: string } | undefined;
             if (signal?.aborted || last?.stopReason === "aborted") throw new Error("已中断");
@@ -364,6 +389,9 @@ export function subagents(options: Options) {
         } finally {
           clearInterval(timer);
         }
+        for (const job of jobs) {
+          for (const { provider, model, usage } of job.usage.values()) pi.appendUsage({ kind: "subagent", provider, model, usage, note: job.id });
+        }
 
         const text = jobs.map((job) => {
           const head = [job.id, job.label, job.ok ? `${job.calls} 次工具调用` : "失败"].filter(Boolean).join(" · ");
@@ -373,7 +401,7 @@ export function subagents(options: Options) {
           content: [{ type: "text", text }],
           details: { tasks: jobs.map(({ id, label, calls, ok }) => ({ id, label, calls, ok })) },
           isError: jobs.every((job) => !job.ok),
-          ...(total.totalTokens || total.cost.total ? { usage: total } : {}),
+          ...(other.totalTokens || other.cost.total ? { usage: other } : {}),
         };
       },
     });

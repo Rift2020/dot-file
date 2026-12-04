@@ -111,7 +111,7 @@ Pi 自带的 `Ctrl+V` 会把剪贴板里的图片存成临时文件，再把路�
   - 两档都带 pi-web-access 的 `web_search`、`fetch_content`、`get_search_content`：子代理加载主会话里注册 `web_search` 的那个扩展文件。拿不到 learn 的记忆工具，它们只注册在 learn 自己的聊天会话里。
 - **追问**：每段结果开头是编号，如 `[a1 · flash max · read · 6 次工具调用]`。主代理以后把编号填进 `followUp`，就是给那个子代理追加消息，它沿用原来的模型、工具和上下文；重开 Pi 后也能接着问。
 - **重试**：沿用 `retry` 设置的指数退避，但子代理每次的等待乘一个 0.5–1.5 的随机数（到 60 秒封顶后也一样），并行的子代理遇到限流不会挤在同一时刻重试；主代理的重试不变。
-- **进度、中断和花费**：运行中工具结果处每秒刷新一行一个子代理（用时、工具调用次数、正在用的工具）；按 Esc 会停下所有子代理；子代理和孙代理的用量计入主会话的页脚和 `/session` 总花费。
+- **进度、中断和花费**：运行中工具结果处每秒刷新一行一个子代理（用时、工具调用次数、正在用的工具）；按 Esc 会停下所有子代理；子代理和孙代理的用量用 Pi 1.8.0 的 `pi.appendUsage` 记进主会话（每个子代理、每个模型一条 `usage` 条目，备注是 `a1` 这样的编号），计入页脚和 `/session` 总花费，`/session` 的按模型明细也把它算在实际用的模型名下（原来笼统归入 Tools/summaries）；工具结果上只剩工具和摘要自己报的用量，不会重复计算。
 
 **存放和清理**：子代理放在 `~/.pi/agent/subagents/<主会话 id>/`，`a1.jsonl` 是会话，`a1/` 是它的独占目录。主会话目录里不多任何文件，所以 learn 的整理、搜索和备份只看到主会话里的那条工具调用和结果，看不到子代理内部。主会话没有会话文件时（`--no-session`、`-p`），子代理只在内存里，独占目录放系统临时目录，主会话结束时删掉。
 
@@ -164,7 +164,7 @@ Exa 用带 key 的正式接口，key 写在各台机器的 `~/.pi/agent/web-sear
 
 已安装状态栏扩展 `@reedchan/statusline`，沿用插件默认的两行布局，显示上下文占用、模型与 effort、缓存命中率、费用及首字延迟 / 输出速度。运行 `/reload` 或重启 Pi 后加载；`Ctrl+Q` 或 `/breakdown` 可切换上下文明细。当前未配置币种转换，费用按插件默认显示美元。
 
-插件 1.11.3 的当天费用（today）只算到当前会话：汇总其他会话时只看记录顶层的 `usage`，而模型回答的用量记在 `message` 里；它也只扫 `~/.pi/agent/sessions`，不看 learn 的会话目录。因此 `settings.json` 固定 1.11.3，`link.sh` 给已安装的插件打上 [`patches/statusline-today-cost.patch`](patches/statusline-today-cost.patch)：读消息里的用量，并把当前会话所在的会话根目录一起统计（learn 聊天是 `~/.local/share/learn/sessions`，含整理用的会话）。原生 Pi 里仍只统计 `~/.pi/agent/sessions`。上游修好后去掉补丁和固定版本；补丁对不上新代码时，`link.sh` 会提示。
+插件 1.11.3 的当天费用（today）只算到当前会话：汇总其他会话时只看记录顶层的 `usage`，而模型回答的用量记在 `message` 里；它也只扫 `~/.pi/agent/sessions`，不看 learn 的会话目录。因此 `settings.json` 固定 1.11.3，`link.sh` 给已安装的插件打上 [`patches/statusline-today-cost.patch`](patches/statusline-today-cost.patch)：读消息里的用量，当前会话的花费也算上 `usage` 条目（子代理的用量记在这里，插件原来不认），并把当前会话所在的会话根目录一起统计（learn 聊天是 `~/.local/share/learn/sessions`，含整理用的会话）。原生 Pi 里仍只统计 `~/.pi/agent/sessions`。上游修好后去掉补丁和固定版本；补丁对不上新代码时，`link.sh` 会提示。
 
 `web-search.json` 设置 `ssrf.allowRanges: ["198.18.0.0/16"]`，适配本机 Clash 的 fake-IP 地址池，避免读取公网网页时被插件按保留地址拦截。`toolActivation: "eager"` 让联网工具从会话第一轮就可用：插件默认的按需启用要先调用 `web_enable`，多一轮模型往返，而且 GPT 会话启用后的那次请求会丢掉全部提示缓存（2026-10-16 统计的 9 次全部如此）；常驻的工具说明约 2.7k token，基本都能命中缓存。`fetchRouting.allowRemoteHostedProviders: true` 打开托管抓取兜底：本机直接抓取失败（403、提取不完整等）的网页再交给第三方服务抓，正常能抓到的不经过它们。按插件默认顺序先交给 Firecrawl，再交给 Jina Reader（见下面两段）；代价是这些失败的网址和抓回的内容会经过它们的服务器。其他地址的现有防护保留；其他机器使用前应确认该网段同样由可信代理接管，不使用 fake-IP 时应移除此项。搜索服务密钥使用环境变量等本机凭据来源，不写入这个受 Git 管理的文件。只适用于某台机器的设置（例如本机为避开内存盘 `/tmp` 而设的 `githubClone.clonePath`）直接写在那台机器的 `~/.pi/agent/web-search.json`，部署时保留。
 
