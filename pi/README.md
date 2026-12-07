@@ -208,10 +208,10 @@ Fast 使用社区 [pi-gpt-fast-extension](https://github.com/dingdinglz/pi-gpt-f
 1. GPT-6.2 Sol：`openai/gpt-6.2-sol:high`（默认模型）
 2. GPT-6.2 Astra：`openai/gpt-6.2-astra:xhigh`
 3. Claude Opus 5.5（经 pi-claude-bridge）：`claude-bridge/claude-opus-5-5:xhigh`（用 Claude 订阅额度，需要 Claude Code 已登录；插件把 Pi 的 `xhigh` 按模型目录原样传成 Claude Code 的 effort `xhigh`，见下文）
-4. Gemini 4 Neon：`google-vertex/gemini-4-neon:xhigh`（需要 Vertex AI 认证；Pi 1.6.1 修复了 Google 适配器的 `xhigh` 映射后从 `high` 升到 `xhigh`，Hydrogen 同）
+4. Gemini 4 Hydrogen：`google-vertex/gemini-4-hydrogen:xhigh`（需要 Vertex AI 认证；与 learn 后台任务同一个模型）
 5. DeepSeek V4.1 Flash（经 OpenCode Go）：`opencode-go/deepseek-v4.1-flash:high`（需要 OpenCode API key）
 
-2026-11-18 从 GPT-6.1 Sol、GPT-6 Astra、Gemini 4 Argon 换成 GPT-6.2 Sol、GPT-6.2 Astra、Gemini 4 Hydrogen；2026-11-19 Hydrogen 换成 Neon（$3/$15，Hydrogen 为 $1.50/$7.50；learn 的后台任务仍用 Hydrogen，不受这个列表影响）；2026-11-26 随 Pi 1.6.1 升级将 Neon 和 Hydrogen 默认强度升到 `xhigh`；2026-11-28 加入桥接的 Claude Opus 5.5 `xhigh`，排第 3。新型号要先 `pi update --models` 刷新本机模型目录，Pi 才认识。
+2026-11-18 从 GPT-6.1 Sol、GPT-6 Astra、Gemini 4 Argon 换成 GPT-6.2 Sol、GPT-6.2 Astra、Gemini 4 Hydrogen；2026-11-19 Hydrogen 换成 Neon（$3/$15，Hydrogen 为 $1.50/$7.50；learn 的后台任务仍用 Hydrogen，不受这个列表影响）；2026-11-26 随 Pi 1.6.1 升级将 Neon 和 Hydrogen 默认强度升到 `xhigh`；2026-11-28 加入桥接的 Claude Opus 5.5 `xhigh`，排第 3；2026-12-07 Neon 换回 Hydrogen `xhigh`：Vertex 对 Neon 越来越多地按请求返回 403 `PERMISSION_DENIED`（“Access requires an eligible paid billing account in a supported region”），Mac 和主机实测大多被拒，Hydrogen 同时全部成功，Pi 又不重试这条错误，多步的一轮很少能跑完。新型号要先 `pi update --models` 刷新本机模型目录，Pi 才认识。
 
 在 Pi 输入界面按 `Ctrl+P` 切到下一项，按 `Ctrl+Shift+P` 切到上一项；每次轮换同时应用该项指定的 effort。可用 `/thinking` 或 `Shift+Tab` 临时调整，下一次轮换回该模型时仍采用列表中的强度。
 
