@@ -19,6 +19,7 @@
 | `extensions/idle-notify.ts` | 全局扩展：仿 Claude Code，回复结束时 kitty 窗口不在焦点上、一分钟内也没切回来，就弹一条 kitty 通知（见下文） |
 | `extensions/background-service-tier.ts` | 全局扩展：非交互 OpenAI 请求固定 Standard，保留手动会话保存的 Fast 开关（见下文） |
 | `extensions/subagent.ts` | 全局扩展：`subagent` 工具，派几个子代理并行做事、各自交回结论；最多两层，只在前台运行，模型限 flash 和 sol；`/subagent-clean` 清理子代理目录（见下文） |
+| `extensions/xiaohongshu.ts` | 全局扩展：`xiaohongshu_search`、`xiaohongshu_note` 两个工具，经本机的 xiaohongshu-mcp 服务搜小红书、读笔记，图片按需取回；所有 Pi 进程共用排队，同时最多 2 个请求；只在装了服务的机器上链接（见下文） |
 | `skills/external-agents/` | 全局 skill：用户点名时把任务交给本机的 Codex（`codex exec`）或 Claude Code（`claude -p`），需要时让它们自己开子代理；`claude-progress.py` 把 Claude Code 的运行过程显示成每个子代理一行（见下文） |
 | `skills/html-page/` | 全局 skill：用户点名时把这一次的回答做成一页带图表的 HTML 页面（answer-me-with-html）；只在装了它的机器上链接（见下文） |
 | `skills/last30days/`、`prompts/last30days.md` | 全局 skill 和 `/last30days` 命令：用户点名时调研一个话题最近 30 天的讨论（last30days）；只在装了它的机器上链接（见下文） |
@@ -34,6 +35,7 @@
 | `test-idle-notify.mjs` | 通知转义码，以及离开、切回、中断、新一轮、关闭各种情况下发不发的测试 |
 | `test-background-service-tier.mjs` | 验证交互保留 Fast、后台固定 Standard，以及两个扩展的加载顺序 |
 | `test-subagent.mjs` | 子代理的并行与排队、追问、嵌套层数、工具档位、沙箱、中断、抖动重试、花费合计与目录清理的测试（用 Pi 的假模型，不联网） |
+| `test-xiaohongshu.mjs` | 小红书工具的结果精简、链接解析、跨进程排队与间隔、失败后停止、用量提醒、按需取图与缓存的测试（用假服务，不连小红书） |
 | `.gitignore` | 使用显式白名单，避免凭据、会话、缓存和运行状态误入 Git |
 
 `settings.json` 中由本方案设置的四项基础设置：
@@ -187,7 +189,7 @@ Pi 自带的 `Ctrl+V` 会把剪贴板里的图片存成临时文件，再把路�
   - **X、Reddit**：读 Chrome 的登录。解密 Chrome 的 cookie 要用 `/usr/bin/security` 从钥匙串取「Chrome Safe Storage」，第一次弹框时选了"始终允许"，以后不再弹；代价是本机任何程序通过 `security` 都能不经询问拿到这个密钥。弹框只等 10 秒，没点就这次读不到。Reddit 登录后搜索绕开了代理出口 IP 的 403，每次最多 60 个请求、每秒 1 个。
   - **小红书**：last30days 只会连本地的 [xiaohongshu-mcp](https://github.com/xpzouying/xiaohongshu-mcp)（REST，不带鉴权）；作者的 x-mcp 插件要经过它的云服务、要 token，接不上。服务 v2.8.0 装在 `~/.local/share/xiaohongshu-mcp/`（两个程序按 GitHub 的 SHA-256 核对过），由 LaunchAgent `io.github.rift2020.xiaohongshu-mcp` 常驻，只听 `127.0.0.1:18060`：它不鉴权，又能发帖，不能让局域网连上。日志在 `~/Library/Logs/xiaohongshu-mcp.log`。每个请求开一次它自带的浏览器（第一次从作者的 CDN 下载约 150 MB，放在 `~/Library/Caches/xiaohongshu-mcp/`），用完就关，空闲时只剩一个小 HTTP 服务；查一次登录状态约 4 秒。
   - **小红书登录**：用 `COOKIES_PATH=~/.local/share/xiaohongshu-mcp/cookies.json ~/.local/share/xiaohongshu-mcp/xiaohongshu-login` 弹出窗口，用 App 扫码，登录存在 `cookies.json`（0600）。没复制 Chrome 的登录：作者说同一账号不能同时在两个网页端登录，两个浏览器共用一个会话可能触发风控。代价是之后在 Chrome 网页版登录小红书会把服务踢下线，反之亦然；手机 App 不受影响。被踢或过期时重跑上面的扫码。
-  - **小红书只在点名时搜**：上游默认只在要求时搜它。这个 skill 让模型在用户提到小红书或话题明显是中文圈时，在引擎的 shell 里 `export INCLUDE_SOURCES=xiaohongshu` 并把它加进查询计划（`--search` 会把这次限定在列出的来源里，不能用）。搜索结果不带日期，引擎标 `date unknown`；笔记 ID 的前 8 位十六进制就是发布时间的 Unix 秒数（拿一条笔记的详情核对过，分秒不差），skill 让模型需要时自己换算。
+  - **小红书只在点名时搜**：上游默认只在要求时搜它。这个 skill 让模型在用户提到小红书或话题明显是中文圈时，在引擎的 shell 里 `export INCLUDE_SOURCES=xiaohongshu` 并把它加进查询计划（`--search` 会把这次限定在列出的来源里，不能用）。搜索结果不带日期，引擎标 `date unknown`；笔记 ID 的前 8 位十六进制就是发布时间的 Unix 秒数（拿一条笔记的详情核对过，分秒不差），skill 让模型需要时自己换算。引擎只拿到标题和赞数；读正文、评论和图片用下面的小红书工具，skill 也让模型别再自己写脚本调服务（12-08 第一次实际使用时，两个模型为读笔记共写了 13 段脚本）。
 - **只用或不用某些来源**（2026-12-08 用不需要登录的 Hacker News 实测）：计划里只写 `hackernews`、不加 `--search` 时，引擎会自动补上 Digg、arXiv、Techmeme、News RSS 和网页搜索；加了 `--search=hackernews` 就只跑 HN。上游没有规定用户说"只用某个"时要加 `--search`，所以这个 skill 补了这一条；用户说不要某个来源时，从计划里去掉并写进 `omit_sources`。计划里没有 `x` 时，引擎连查 X 状态的那一条探测都不发（`last30days.py` 里 `probe_x` 的条件），不会用你的登录访问 X。模型自己的 `web_search`、`fetch_content` 不带你的登录，照常会用。
 - **来源**（2026-12-08 在 Mac 上实测）：
   - 单独跑引擎、没有登录时（"Claude Code"，105 秒）：YouTube（含字幕）、HN、GitHub、Digg、arXiv、Techmeme、News RSS 有结果。Reddit 的站内搜索对代理出口 IP 返回 403；引擎自带的免费网页搜索（Brave、DDG、Startpage）被拦；Polymarket 连接被断开；TikTok 和 Instagram 找不到链接。
@@ -203,6 +205,30 @@ Pi 自带的 `Ctrl+V` 会把剪贴板里的图片存成临时文件，再把路�
   - 输入 `/last30days Claude Code`：会话里的用户消息只有"用 last30days 调研：Claude Code"。模型先读这个 skill，再读上游的 `SKILL.md`、runtime、research-runbook、synthesis 等，然后用 `web_search` 预调研、写查询计划、跑引擎、补网页出处。
   - 报告约 4,200 字符，用中文写：第一行是徽章，来源是行内链接，引语附中文意思，footer 原样复制，结尾是追问邀请，也写明了覆盖不全。
   - 整轮 415 秒，22 次模型调用，输入约 154 万 token（其中 140 万命中缓存），输出约 9,500 token；Pi 按标价估算约 0.50 美元。
+
+### 小红书工具
+
+`extensions/xiaohongshu.ts`（2026-12-08）给模型两个工具，经上面那个本地 xiaohongshu-mcp 服务的 REST 接口读小红书，模型不用再写代码：
+
+- `xiaohongshu_search`：搜一个关键词，返回约 20 篇，每篇一行：标题、作者、发布日期（按笔记 ID 推算）、图文或视频时长、赞/评/藏和链接。可选排序、笔记类型和发布时间（服务只有一天内、一周内、半年内）。
+- `xiaohongshu_note`：读一篇笔记：正文、发布时间、IP 属地、赞/评/藏/转、评论（默认 10 条，最多 50 条，超过 10 条时服务要滚动加载）和图片张数。视频只给时长和有没有字幕，不读内容。
+- **图片按需看**：小红书的内容常在截图里，正文只写"详见 p3"。模型用 `images` 给序号，插件从小红书的图片 CDN 直接下载（不要登录，不经过服务，WebP 约 140 KB 一张），交给模型看。读过的笔记 10 分钟内再要图片，不重新请求笔记。当前模型看不了图时不下载。GPT-6.2 Sol 看一张 1080×1446 的截图约 1,900 token。
+- **为什么不接 Pi 自带的 MCP**：
+  - 服务的 MCP 有 20 个工具，其中 9 个能发帖、评论、点赞、收藏或删登录。
+  - 返回的是整段 JSON，一次搜索约 19 KB，大半是头像、用户 ID 和图片地址。
+  - Pi 没法给直接暴露的 MCP 工具排队：一批调用先依次走完调用前检查，再一起执行，在检查里排队会互相卡死；`mcp.json` 也没有并发设置。
+
+  所以插件自己提供这两个工具，只调搜索和详情两个接口，不需要 `mcp.json`。
+- **结果精简**：去掉头像、用户 ID、重复的昵称字段、预览图和封面的多尺寸地址、"我有没有点过赞/收藏"、视频的几十条播放地址；话题标签 `#医保[话题]#` 写成 `#医保`。实测一次搜索从 19 KB 变成约 4.8 KB，一篇 10 张图、5 条评论的笔记从 7.9 KB 变成约 1.9 KB。两个工具的说明约 1,200 字符，每场聊天都带着。
+- **排队**：服务每个请求都开一个浏览器，用同一个登录和固定的浏览器指纹。所有 Pi 进程（终端、手机聊天）共用一个排队：同时最多 2 个请求，两次开始之间随机隔 1–3 秒。排队靠 `~/.cache/pi-xiaohongshu/` 里的锁文件，进程退出后留下的锁由下一个请求清掉。模型在一条回复里发几个调用不会多跑轮数，只是多等一会儿。last30days 引擎自己的小红书搜索不经过这个排队。出现验证码或掉登录，就把同时请求数改成 1（文件末尾 `gate(...)` 的第二个参数）。
+- **软限制**：工具说明写明"用户在这场聊天里要求查小红书时才用""不要用 bash、curl 或脚本直接调服务"，以及每条用户消息大约搜 8 次、读 15 篇；到了这个数，结果末尾提醒模型先问用户。用户再发消息就重新计数。都不硬拦。
+- **出错就停**：连续 3 次失败（笔记不存在、参数错不算）后，这一轮不再请求，让模型告诉用户（可能是登录过期或被风控）；服务没在运行时第一次就停。用户再发消息后恢复。插件不自动重试，也不查登录状态。
+- **只在 Mac 上装**：`link.sh` 找不到 `~/.local/share/xiaohongshu-mcp/xiaohongshu-mcp` 时不链接这个扩展。learn 的整理和子代理不加载全局扩展，用不到它。
+- **不支持**：xhslink.com 短链接，要先在浏览器里打开换成完整链接；没有 xsec_token 的链接，要从搜索结果里拿。
+- **实测**（2026-12-08，`pi --native --mode json`，GPT-6.2 Sol low）：
+  - 问上海 2027 年居民医保的个人缴费标准：模型搜 1 次、读 1 篇（随申办的笔记，正文写"详见 p3"），再只取第 3 张图，从图里答出各年龄段 700、870、1040、400 元并附链接。服务只收到 1 次搜索（5.2 秒）和 1 次读笔记（5.6 秒），整轮 31 秒。
+  - 让模型在一条回复里并行读 3 篇：服务日志里前两个几乎同时开始（约隔 1 秒），第三个等第一个结束才开始，每篇约 7.4 秒，整轮 30 秒。
+  - learn 终端聊天（`/temp`）里能看到这两个工具和它们的参数。
 
 ## 插件
 
@@ -309,7 +335,7 @@ sh ~/.config/pi/link.sh   # 装好插件后再运行一次，给状态栏打补�
 
 ```sh
 sh -n ~/.config/pi/link.sh
-node --test ~/.config/pi/test-link.mjs ~/.config/pi/test-base-prompt.mjs ~/.config/pi/test-prompt-export.mjs ~/.config/pi/test-recap.mjs ~/.config/pi/test-paste-image.mjs ~/.config/pi/test-turn-time.mjs ~/.config/pi/test-idle-notify.mjs ~/.config/pi/test-subagent.mjs ~/.config/pi/test-external-agents.mjs ~/.config/pi/test-background-service-tier.mjs
+node --test ~/.config/pi/test-link.mjs ~/.config/pi/test-base-prompt.mjs ~/.config/pi/test-prompt-export.mjs ~/.config/pi/test-recap.mjs ~/.config/pi/test-paste-image.mjs ~/.config/pi/test-turn-time.mjs ~/.config/pi/test-idle-notify.mjs ~/.config/pi/test-subagent.mjs ~/.config/pi/test-external-agents.mjs ~/.config/pi/test-background-service-tier.mjs ~/.config/pi/test-xiaohongshu.mjs
 ```
 
 测试使用临时目录，不接触本机认证、会话或实际配置。

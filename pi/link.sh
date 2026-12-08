@@ -20,6 +20,13 @@ if [ -f "$pi_last30days" ]; then
 else
   printf 'Not installed, last30days skill left out: %s\n' "$pi_last30days"
 fi
+# The Xiaohongshu tools call a local xiaohongshu-mcp service (see README): link them only where it is installed.
+pi_xiaohongshu=$HOME/.local/share/xiaohongshu-mcp/xiaohongshu-mcp
+if [ -f "$pi_xiaohongshu" ]; then
+  pi_config_linked="$pi_config_linked extensions/xiaohongshu.ts"
+else
+  printf 'Not installed, xiaohongshu tools left out: %s\n' "$pi_xiaohongshu"
+fi
 
 # Preflight all destinations before changing any configuration files.
 command -v node >/dev/null 2>&1 || {
