@@ -159,39 +159,45 @@ Pi 自带的 `Ctrl+V` 会把剪贴板里的图片存成临时文件，再把路�
 
 ### 最近 30 天调研（last30days）
 
-`skills/last30days/SKILL.md` 是一个 skill：用户点名 last30days 或输入 `/last30days 话题` 时，主代理用 [last30days](https://github.com/mvanhorn/last30days-skill) 调研这个话题最近 30 天在 YouTube、Hacker News、GitHub、Digg、arXiv、Techmeme 等处的讨论，写成带出处的报告。`prompts/last30days.md` 提供 `/last30days`，只展开成一句"用 last30days 调研：<话题>"。平时只占 skill 清单里的一行说明（142 个字符）。
+`skills/last30days/SKILL.md` 是一个 skill：用户点名 last30days 或输入 `/last30days 话题` 时，主代理用 [last30days](https://github.com/mvanhorn/last30days-skill) 调研这个话题最近 30 天在 X、Reddit、YouTube、Hacker News、GitHub、小红书等处的讨论，写成带出处的报告。`prompts/last30days.md` 提供 `/last30days`，只展开成一句"用 last30days 调研：<话题>"。平时只占 skill 清单里的一行说明（134 个字符）。
 
 - **为什么不直接装上游的 skill**：
   - 上游的说明只有一句 "Research the last 30 days"，模型会自己拿来用。每用一次要读 `SKILL.md`、runtime、research-runbook、synthesis 共约 146 KB 英文说明（约 3.5 万 token），所以只在点名时用。
   - 不用 Pi 自带的 `/skill:last30days`：Pi 会把 SKILL.md 的正文拼进用户消息，learn 的整理和聊天搜索会把它当成用户说的话。点名或用 `/last30days` 时，用户消息只有原话，上游的说明由模型用读文件工具读进来，算工具结果，整理不收。
-  - 所以上游放在 skill 目录之外、文件不改，由这个 skill 指过去，并改掉几条：报告用中文；来源写成行内链接（上游在 Pi 里默认少写链接，learn 只读得到正文）；网页搜索用 `web_search`、`fetch_content`；不读浏览器 cookie、不跑 setup，也不在聊天里问登录和 key。
+  - 所以上游放在 skill 目录之外、文件不改，由这个 skill 指过去，并改掉几条：报告用中文；来源写成行内链接（上游在 Pi 里默认少写链接，learn 只读得到正文）；网页搜索用 `web_search`、`fetch_content`；不跑 setup，也不在聊天里问登录和 key；小红书只在点名或中文圈话题时搜。
 - **只在 Mac 上装**：`link.sh` 找不到上游时，不链接这个 skill 和 `/last30days`，主机和手机聊天里没有它。在 Mac 上安装：
 
   ```sh
   git clone --depth 1 --branch v4.9.0 https://github.com/mvanhorn/last30days-skill ~/.local/share/last30days-skill
   mise use -g go@1.27.4
-  FROM_BROWSER=off python3.14 ~/.local/share/last30days-skill/skills/last30days/scripts/last30days.py setup
-  printf 'FROM_BROWSER=off\n' >> ~/.config/last30days/.env
+  FROM_BROWSER=chrome python3.14 ~/.local/share/last30days-skill/skills/last30days/scripts/last30days.py setup --allow-browser-cookies
+  python3.14 ~/.local/share/last30days-skill/skills/last30days/scripts/last30days.py setup --reddit-session
   sh link.sh
   ```
 
-  `setup` 不读浏览器，做三件事：
-  - 装 Digg、arXiv、Techmeme、News RSS、Yahoo Finance 五个命令行工具，每个约 20 MB。它们由作者的 npm 安装器 `@mvanhorn/printing-press-library` 按它的在线清单 `go install` 到 `~/.local/bin`，所以要先装 Go。
+  第一次 `setup` 做四件事：
+  - 装 Digg、arXiv、Techmeme、News RSS、Yahoo Finance 五个命令行工具，每个约 20 MB。它们由作者的 npm 安装器 `@mvanhorn/printing-press-library` 按它的在线清单 `go install` 到 `~/.local/bin`，所以要先装 Go。装完可以用 `go clean -modcache -cache` 删掉约 1 GB 的 Go 缓存，升级时会重新下载。
   - 从 GitHub release 下载 Rust 加速程序，校验 SHA-256 后放在 `~/.local/share/last30days/bin/`。
-  - 写入 `SETUP_COMPLETE=true` 和 `BROWSER_CONSENT=false`。
-  
-  最后补的 `FROM_BROWSER=off` 让每次调研前的检查直接放行，不在聊天里问 Reddit 登录；以后配登录时删掉这一行。
+  - 从 Chrome 读 X 的登录（`auth_token`、`ct0`）。
+  - 在 `~/.config/last30days/.env` 写入 `SETUP_COMPLETE=true`、`BROWSER_CONSENT=true`、`FROM_BROWSER=chrome`。
+
+  `setup --reddit-session` 在 Chrome 里找到 Reddit 的登录，写入 `REDDIT_BROWSER_CONSENT=true`、`REDDIT_FROM_BROWSER=chrome`。`.env` 里只有这些开关，不存 cookie：每次调研时引擎从 Chrome 现读，Chrome 里重新登录后自动跟上。小红书另外装一个本地服务，见下面的"登录"。
 - **版本固定在 v4.9.0**：上游几乎每天提交。要更新时，在检出目录里运行 `git fetch --depth 1 origin tag <版本>` 和 `git checkout <版本>`，再看一遍上游 `SKILL.md` 的改动是否还和这个 skill 改的几条对得上；再跑一次 `setup` 会升级那几个命令行工具。
+- **登录**（2026-12-08 配好，用户同意用自己的账号；平台可能把自动搜索判成异常而限制账号）：
+  - **X、Reddit**：读 Chrome 的登录。解密 Chrome 的 cookie 要用 `/usr/bin/security` 从钥匙串取「Chrome Safe Storage」，第一次弹框时选了"始终允许"，以后不再弹；代价是本机任何程序通过 `security` 都能不经询问拿到这个密钥。弹框只等 10 秒，没点就这次读不到。Reddit 登录后搜索绕开了代理出口 IP 的 403，每次最多 60 个请求、每秒 1 个。
+  - **小红书**：last30days 只会连本地的 [xiaohongshu-mcp](https://github.com/xpzouying/xiaohongshu-mcp)（REST，不带鉴权）；作者的 x-mcp 插件要经过它的云服务、要 token，接不上。服务 v2.8.0 装在 `~/.local/share/xiaohongshu-mcp/`（两个程序按 GitHub 的 SHA-256 核对过），由 LaunchAgent `io.github.rift2020.xiaohongshu-mcp` 常驻，只听 `127.0.0.1:18060`：它不鉴权，又能发帖，不能让局域网连上。日志在 `~/Library/Logs/xiaohongshu-mcp.log`。每个请求开一次它自带的浏览器（第一次从作者的 CDN 下载约 150 MB，放在 `~/Library/Caches/xiaohongshu-mcp/`），用完就关，空闲时只剩一个小 HTTP 服务；查一次登录状态约 4 秒。
+  - **小红书登录**：用 `COOKIES_PATH=~/.local/share/xiaohongshu-mcp/cookies.json ~/.local/share/xiaohongshu-mcp/xiaohongshu-login` 弹出窗口，用 App 扫码，登录存在 `cookies.json`（0600）。没复制 Chrome 的登录：作者说同一账号不能同时在两个网页端登录，两个浏览器共用一个会话可能触发风控。代价是之后在 Chrome 网页版登录小红书会把服务踢下线，反之亦然；手机 App 不受影响。被踢或过期时重跑上面的扫码。
+  - **小红书只在点名时搜**：上游默认只在要求时搜它。这个 skill 让模型在用户提到小红书或话题明显是中文圈时，在引擎的 shell 里 `export INCLUDE_SOURCES=xiaohongshu` 并把它加进查询计划（`--search` 会把这次限定在列出的来源里，不能用）。搜索结果不带日期，引擎标 `date unknown`；笔记 ID 的前 8 位十六进制就是发布时间的 Unix 秒数（拿一条笔记的详情核对过，分秒不差），skill 让模型需要时自己换算。
 - **来源**（2026-12-08 在 Mac 上实测）：
-  - 单独跑引擎（"Claude Code"，没有聊天的网页搜索，105 秒）：YouTube（含字幕）、HN、GitHub、Digg、arXiv、Techmeme、News RSS 有结果。Reddit 的站内搜索对代理出口 IP 返回 403；引擎自带的免费网页搜索（Brave、DDG、Startpage）被拦；Polymarket 连接被断开；TikTok 和 Instagram 找不到链接。
-  - 在 learn 聊天里跑（见下面的实测）：模型用 `web_search` 找到 Reddit 帖子交给引擎补全，引擎再从 Reddit 存档（arctic-shift）和指定版块补充，Reddit 拿到 29 个帖子；Polymarket 这次连上了；另外还有 dev.to、招聘和专利。TikTok 和 Instagram 仍然没有。
-  - X 没配。X、Reddit 登录、TikTok 和 Instagram 要登录或 ScrapeCreators 之类的 key，以后统一配。
+  - 单独跑引擎、没有登录时（"Claude Code"，105 秒）：YouTube（含字幕）、HN、GitHub、Digg、arXiv、Techmeme、News RSS 有结果。Reddit 的站内搜索对代理出口 IP 返回 403；引擎自带的免费网页搜索（Brave、DDG、Startpage）被拦；Polymarket 连接被断开；TikTok 和 Instagram 找不到链接。
+  - 在 learn 聊天里、没有登录时（见下面的实测）：模型用 `web_search` 找到 Reddit 帖子交给引擎补全，引擎再从 Reddit 存档（arctic-shift）和指定版块补充，Reddit 拿到 29 个帖子；Polymarket 这次连上了；另外还有 dev.to、招聘和专利。
+  - 配好登录后只搜 X 和 Reddit：X 26 条（68 秒），Reddit 登录搜索 29 个帖子；只搜小红书：15 条，过筛 11 条（30 秒）。
+  - TikTok 和 Instagram 仍然没有，要 ScrapeCreators 之类的 key。
 - **数据**：
   - 每次调研的原始数据存在 `~/Documents/Last30Days/<话题>-raw-v3.md`，内容是排名证据、统计、评论，以及模型补的网页搜索出处，"Claude Code" 这一份 176 KB。
   - 研究库在 `~/.local/share/last30days/library.db`（SQLite）。以后的调研会把旧结果当"往期参考"带进来，设 `LAST30DAYS_LIBRARY_CONTEXT=off` 可以关。
   - 写给用户的报告只在 learn 聊天里，不另存。
   - 配置在 `~/.config/last30days/.env`。
-  - setup 留下的 Go 缓存在 `~/go` 和 `~/Library/Caches/go-build`，约 1 GB，只在升级命令行工具时用到。
 - **实测**（2026-12-08，Mac 的 learn 终端聊天，`/temp` 会话，gpt-6.2-sol high）：
   - 输入 `/last30days Claude Code`：会话里的用户消息只有"用 last30days 调研：Claude Code"。模型先读这个 skill，再读上游的 `SKILL.md`、runtime、research-runbook、synthesis 等，然后用 `web_search` 预调研、写查询计划、跑引擎、补网页出处。
   - 报告约 4,200 字符，用中文写：第一行是徽章，来源是行内链接，引语附中文意思，footer 原样复制，结尾是追问邀请，也写明了覆盖不全。

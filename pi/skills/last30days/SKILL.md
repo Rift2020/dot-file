@@ -1,6 +1,6 @@
 ---
 name: last30days
-description: 调研一个话题最近 30 天在 YouTube、Hacker News、GitHub、Digg、arXiv、Techmeme 等处的讨论，写成带出处的报告（last30days）。只在用户点名 last30days 或输入 /last30days 时用；用户没点名时不要用，也不要提议。
+description: 调研一个话题最近 30 天在 X、Reddit、YouTube、Hacker News、GitHub、小红书等处的讨论，写成带出处的报告（last30days）。只在用户点名 last30days 或输入 /last30days 时用；用户没点名时不要用，也不要提议。
 ---
 
 # last30days
@@ -14,5 +14,6 @@ description: 调研一个话题最近 30 天在 YouTube、Hacker News、GitHub�
 - **出处**：按上游 LAW 8 的 hidden-link 规则，每个来源第一次出现时写成 `[名字](URL)` 行内链接，URL 照证据原样复制。learn 的记忆整理和聊天搜索只读得到正文，链接留在正文里以后才追得到出处。
 - **网页搜索**：上游说的宿主网页搜索（WebSearch）就是这里的 `web_search` 工具，读网页用 `fetch_content`。照上游用它们做预调研和补充，并在跑引擎的同一个 shell 里 `export LAST30DAYS_NATIVE_SEARCH=1`。
 - **提问**：上游让用 AskUserQuestion 的地方，这里没有那个工具，直接在回复里问一句，然后停下等用户回答。
-- **登录和配置**：第一次运行的设置已经做好（`~/.config/last30days/.env`）。不读浏览器 cookie，不跑 `setup` 或 `setup --install-hooks`，不改 `.env`，也不在聊天里问 X、Reddit 登录、ScrapeCreators 或其他 key，这些用户以后统一配。首次运行检查没有打印 `1` 时，告诉用户结果，然后停下。doctor 给的修复办法只转告用户，不自己执行。
-- **这台机器上不全的来源**：Reddit 的站内搜索对代理的出口 IP 返回 403，帖子要靠 `web_search` 找到的链接（上游的 `--reddit-threads`）和引擎自带的补充；Polymarket 时通时不通；TikTok 和 Instagram 通常拿不到。引擎会在 `## Partial Coverage` 里写明，按上游规则说清覆盖不全，不要说成"没人讨论"。
+- **登录和配置**：已经配好（`~/.config/last30days/.env`）：X 和 Reddit 由引擎按配置读用户 Chrome 里的登录，用户已经同意。不要在命令里加 `--no-browser-cookies`、`FROM_BROWSER=off` 或 `REDDIT_BROWSER_CONSENT=false`；不跑 `setup` 或 `setup --install-hooks`，不改 `.env`，也不在聊天里问登录或 key。首次运行检查没有打印 `1` 时，告诉用户结果，然后停下。doctor 给的修复办法只转告用户，不自己执行。
+- **小红书**：只在用户这一次提到小红书、或话题明显是中文圈的时候搜。做法：在跑 `--diagnose` 和引擎的同一个 shell 里 `export INCLUDE_SOURCES=xiaohongshu`（不要用 `--search`，它会把这次调研限定在列出的来源里），并把 `xiaohongshu` 加进查询计划主查询的 `sources`，检索词用中文。它靠本机的 xiaohongshu-mcp 服务和它单独的登录；`--diagnose` 的 `available_sources` 里没有它时，告诉用户服务没在跑或登录过期，其余来源照常调研。小红书的搜索结果不带日期（引擎标 `date unknown`）；笔记 ID（链接里 `/explore/` 后面那段）的前 8 位十六进制就是发布时间的 Unix 秒数，要判断新旧时换算一下，写进报告时注明是按 ID 推算的。
+- **这台机器上不全的来源**：Polymarket 时通时不通；TikTok 和 Instagram 通常拿不到。引擎会在 `## Partial Coverage` 里写明，按上游规则说清覆盖不全，不要说成"没人讨论"。
