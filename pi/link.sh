@@ -13,6 +13,13 @@ if [ -f "$pi_html_tool" ]; then
 else
   printf 'Not installed, html-page skill left out: %s\n' "$pi_html_tool"
 fi
+# last30days also drives a separate checkout (see README): link its skill and /last30days only where it exists.
+pi_last30days=$HOME/.local/share/last30days-skill/skills/last30days/SKILL.md
+if [ -f "$pi_last30days" ]; then
+  pi_config_linked="$pi_config_linked skills/last30days/SKILL.md prompts/last30days.md"
+else
+  printf 'Not installed, last30days skill left out: %s\n' "$pi_last30days"
+fi
 
 # Preflight all destinations before changing any configuration files.
 command -v node >/dev/null 2>&1 || {

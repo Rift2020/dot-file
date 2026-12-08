@@ -9,6 +9,7 @@ import test from "node:test";
 const config = dirname(fileURLToPath(import.meta.url));
 const LINKED = ["AGENTS.md", "extensions/base-prompt.ts", "extensions/prompt-export.ts", "extensions/recap.ts", "extensions/paste-image.ts", "extensions/turn-time.ts", "extensions/idle-notify.ts", "extensions/subagent.ts", "extensions/background-service-tier.ts", "skills/external-agents/SKILL.md", "skills/external-agents/claude-progress.py"];
 const HTML_SKILL = "skills/html-page/SKILL.md";
+const LAST30DAYS = ["skills/last30days/SKILL.md", "prompts/last30days.md"];
 function fixture(t) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "pi-dotfiles-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -21,7 +22,9 @@ function fixture(t) {
   mkdirSync(join(source, "patches"));
   mkdirSync(join(source, "skills/external-agents"), { recursive: true });
   mkdirSync(join(source, "skills/html-page"));
-  for (const file of ["patches/statusline-today-cost.patch", "link.sh", "apply-settings.mjs", "settings.json", "AGENTS.md", "web-search.json", "models.json", "claude-bridge.json", HTML_SKILL, ...LINKED.slice(1)]) {
+  mkdirSync(join(source, "skills/last30days"));
+  mkdirSync(join(source, "prompts"));
+  for (const file of ["patches/statusline-today-cost.patch", "link.sh", "apply-settings.mjs", "settings.json", "AGENTS.md", "web-search.json", "models.json", "claude-bridge.json", HTML_SKILL, ...LAST30DAYS, ...LINKED.slice(1)]) {
     copyFileSync(join(config, file), join(source, file));
   }
   const settings = join(target, "settings.json");
@@ -81,8 +84,23 @@ test("the HTML page skill is linked only on a machine that has its tool", (t) =>
   writeFileSync(tool, "");
   const installed = f.run();
   success(installed);
-  assert.doesNotMatch(installed.stdout, /left out/);
+  assert.doesNotMatch(installed.stdout, /html-page skill left out/);
   assert.equal(readlinkSync(join(f.target, HTML_SKILL)), join(f.source, HTML_SKILL));
+});
+
+test("the last30days skill and command are linked only on a machine that has its checkout", (t) => {
+  const f = fixture(t);
+  const without = f.run();
+  success(without);
+  assert.match(without.stdout, /last30days skill left out/);
+  for (const file of LAST30DAYS) assert.equal(existsSync(join(f.target, file)), false);
+  const upstream = join(f.home, ".local/share/last30days-skill/skills/last30days/SKILL.md");
+  mkdirSync(dirname(upstream), { recursive: true });
+  writeFileSync(upstream, "");
+  const installed = f.run();
+  success(installed);
+  assert.doesNotMatch(installed.stdout, /last30days skill left out/);
+  for (const file of LAST30DAYS) assert.equal(readlinkSync(join(f.target, file)), join(f.source, file));
 });
 
 // The pre-image of every hunk, which the patch applies to with offsets like the real file.

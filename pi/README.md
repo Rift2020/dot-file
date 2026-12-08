@@ -21,6 +21,7 @@
 | `extensions/subagent.ts` | 全局扩展：`subagent` 工具，派几个子代理并行做事、各自交回结论；最多两层，只在前台运行，模型限 flash 和 sol；`/subagent-clean` 清理子代理目录（见下文） |
 | `skills/external-agents/` | 全局 skill：用户点名时把任务交给本机的 Codex（`codex exec`）或 Claude Code（`claude -p`），需要时让它们自己开子代理；`claude-progress.py` 把 Claude Code 的运行过程显示成每个子代理一行（见下文） |
 | `skills/html-page/` | 全局 skill：用户点名时把这一次的回答做成一页带图表的 HTML 页面（answer-me-with-html）；只在装了它的机器上链接（见下文） |
+| `skills/last30days/`、`prompts/last30days.md` | 全局 skill 和 `/last30days` 命令：用户点名时调研一个话题最近 30 天的讨论（last30days）；只在装了它的机器上链接（见下文） |
 | `link.sh` | 部署入口：合并设置、搜索配置、模型覆盖和 Claude 桥接设置，链接协作约定、扩展和 skill |
 | `apply-settings.mjs` | 将仓库偏好合并到本机可写的 `settings.json`、`web-search.json`、`models.json` 与 `claude-bridge.json`，保留本机状态 |
 | `test-link.mjs` | 部署、重复执行、迁移、冲突与异常处理测试 |
@@ -156,6 +157,46 @@ Pi 自带的 `Ctrl+V` 会把剪贴板里的图片存成临时文件，再把路�
   - 说"用 HTML 讲一下 TCP 三次握手和四次挥手"：模型先读这个 skill，再读上游的 `SKILL.md`（26,000 个字符，只在用到的那场聊天里读），渲染出 8 个面板、4 张时序图的页面。文字回复是一句结论、每个面板一行要点和页面链接。整轮 161 秒，大部分花在查 RFC 和核对上，渲染本身约 0.1 秒。
   - 同一场聊天接着问拥塞控制，没提页面：模型照常用文字回答，没有出页面。
 
+### 最近 30 天调研（last30days）
+
+`skills/last30days/SKILL.md` 是一个 skill：用户点名 last30days 或输入 `/last30days 话题` 时，主代理用 [last30days](https://github.com/mvanhorn/last30days-skill) 调研这个话题最近 30 天在 YouTube、Hacker News、GitHub、Digg、arXiv、Techmeme 等处的讨论，写成带出处的报告。`prompts/last30days.md` 提供 `/last30days`，只展开成一句"用 last30days 调研：<话题>"。平时只占 skill 清单里的一行说明（142 个字符）。
+
+- **为什么不直接装上游的 skill**：
+  - 上游的说明只有一句 "Research the last 30 days"，模型会自己拿来用。每用一次要读 `SKILL.md`、runtime、research-runbook、synthesis 共约 146 KB 英文说明（约 3.5 万 token），所以只在点名时用。
+  - 不用 Pi 自带的 `/skill:last30days`：Pi 会把 SKILL.md 的正文拼进用户消息，learn 的整理和聊天搜索会把它当成用户说的话。点名或用 `/last30days` 时，用户消息只有原话，上游的说明由模型用读文件工具读进来，算工具结果，整理不收。
+  - 所以上游放在 skill 目录之外、文件不改，由这个 skill 指过去，并改掉几条：报告用中文；来源写成行内链接（上游在 Pi 里默认少写链接，learn 只读得到正文）；网页搜索用 `web_search`、`fetch_content`；不读浏览器 cookie、不跑 setup，也不在聊天里问登录和 key。
+- **只在 Mac 上装**：`link.sh` 找不到上游时，不链接这个 skill 和 `/last30days`，主机和手机聊天里没有它。在 Mac 上安装：
+
+  ```sh
+  git clone --depth 1 --branch v4.9.0 https://github.com/mvanhorn/last30days-skill ~/.local/share/last30days-skill
+  mise use -g go@1.27.4
+  FROM_BROWSER=off python3.14 ~/.local/share/last30days-skill/skills/last30days/scripts/last30days.py setup
+  printf 'FROM_BROWSER=off\n' >> ~/.config/last30days/.env
+  sh link.sh
+  ```
+
+  `setup` 不读浏览器，做三件事：
+  - 装 Digg、arXiv、Techmeme、News RSS、Yahoo Finance 五个命令行工具，每个约 20 MB。它们由作者的 npm 安装器 `@mvanhorn/printing-press-library` 按它的在线清单 `go install` 到 `~/.local/bin`，所以要先装 Go。
+  - 从 GitHub release 下载 Rust 加速程序，校验 SHA-256 后放在 `~/.local/share/last30days/bin/`。
+  - 写入 `SETUP_COMPLETE=true` 和 `BROWSER_CONSENT=false`。
+  
+  最后补的 `FROM_BROWSER=off` 让每次调研前的检查直接放行，不在聊天里问 Reddit 登录；以后配登录时删掉这一行。
+- **版本固定在 v4.9.0**：上游几乎每天提交。要更新时，在检出目录里运行 `git fetch --depth 1 origin tag <版本>` 和 `git checkout <版本>`，再看一遍上游 `SKILL.md` 的改动是否还和这个 skill 改的几条对得上；再跑一次 `setup` 会升级那几个命令行工具。
+- **来源**（2026-12-08 在 Mac 上实测）：
+  - 单独跑引擎（"Claude Code"，没有聊天的网页搜索，105 秒）：YouTube（含字幕）、HN、GitHub、Digg、arXiv、Techmeme、News RSS 有结果。Reddit 的站内搜索对代理出口 IP 返回 403；引擎自带的免费网页搜索（Brave、DDG、Startpage）被拦；Polymarket 连接被断开；TikTok 和 Instagram 找不到链接。
+  - 在 learn 聊天里跑（见下面的实测）：模型用 `web_search` 找到 Reddit 帖子交给引擎补全，引擎再从 Reddit 存档（arctic-shift）和指定版块补充，Reddit 拿到 29 个帖子；Polymarket 这次连上了；另外还有 dev.to、招聘和专利。TikTok 和 Instagram 仍然没有。
+  - X 没配。X、Reddit 登录、TikTok 和 Instagram 要登录或 ScrapeCreators 之类的 key，以后统一配。
+- **数据**：
+  - 每次调研的原始数据存在 `~/Documents/Last30Days/<话题>-raw-v3.md`，内容是排名证据、统计、评论，以及模型补的网页搜索出处，"Claude Code" 这一份 176 KB。
+  - 研究库在 `~/.local/share/last30days/library.db`（SQLite）。以后的调研会把旧结果当"往期参考"带进来，设 `LAST30DAYS_LIBRARY_CONTEXT=off` 可以关。
+  - 写给用户的报告只在 learn 聊天里，不另存。
+  - 配置在 `~/.config/last30days/.env`。
+  - setup 留下的 Go 缓存在 `~/go` 和 `~/Library/Caches/go-build`，约 1 GB，只在升级命令行工具时用到。
+- **实测**（2026-12-08，Mac 的 learn 终端聊天，`/temp` 会话，gpt-6.2-sol high）：
+  - 输入 `/last30days Claude Code`：会话里的用户消息只有"用 last30days 调研：Claude Code"。模型先读这个 skill，再读上游的 `SKILL.md`、runtime、research-runbook、synthesis 等，然后用 `web_search` 预调研、写查询计划、跑引擎、补网页出处。
+  - 报告约 4,200 字符，用中文写：第一行是徽章，来源是行内链接，引语附中文意思，footer 原样复制，结尾是追问邀请，也写明了覆盖不全。
+  - 整轮 415 秒，22 次模型调用，输入约 154 万 token（其中 140 万命中缓存），输出约 9,500 token；Pi 按标价估算约 0.50 美元。
+
 ## 插件
 
 已安装联网扩展 `pi-web-access`，保留默认自动选择搜索来源和 `workflow: none`（不打开结果整理页面、不额外生成摘要）。选用通过 ChatGPT 登录的 OpenAI 模型时，插件先复用该授权让 OpenAI 搜索，Exa 排第二；其他模型（如 Gemini）先用 Exa，OpenAI 授权作为退路。为抓取兜底配置的 Firecrawl 也会进入自动搜索的候选，但排在 OpenAI 和 Exa 之后，基本用不到。
@@ -188,7 +229,7 @@ Fast 使用社区 [pi-gpt-fast-extension](https://github.com/dingdinglz/pi-gpt-f
 
 `background-service-tier.ts` 对非 TUI 的 OpenAI 请求（print、JSON、RPC）明确设置 `service_tier: "default"`，包括 learn 的摘要、选材与阅读加工；不会修改 Fast 状态文件。learn 的手机聊天例外：它以 RPC 模式运行、对面是人，进程带 `LEARN_MANUAL_SESSION=1`，和终端一样沿用 `/fast`。社区插件尊重已有 `service_tier`，因此无论这两个扩展的加载顺序如何，后台都保持普通档位。learn 的整理不加载全局插件，不读取 Fast 开关；recap 用 runtime 直接调用，子代理的会话不加载全局扩展，都不经过社区插件。
 
-不额外安装搜索 MCP、多代理插件或长期记忆系统（子代理用上面自写的扩展）；不创建固定 Chat / Work 工作目录。模型与推理强度按下方轮换列表设置。当前不包含自定义提示词模板；自带的 skill 只有上面的外部代理和 HTML 页面。
+不额外安装搜索 MCP、多代理插件或长期记忆系统（子代理用上面自写的扩展）；不创建固定 Chat / Work 工作目录。模型与推理强度按下方轮换列表设置。提示词模板只有 last30days 的 `/last30days`；自带的 skill 只有上面的外部代理、HTML 页面和 last30days。
 
 ## 本机使用
 

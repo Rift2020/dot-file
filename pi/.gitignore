@@ -33,5 +33,9 @@
 !skills/external-agents/claude-progress.py
 !skills/html-page/
 !skills/html-page/SKILL.md
+!skills/last30days/
+!skills/last30days/SKILL.md
+!prompts/
+!prompts/last30days.md
 !patches/
 !patches/statusline-today-cost.patch
