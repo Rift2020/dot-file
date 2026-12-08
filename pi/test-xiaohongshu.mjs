@@ -176,16 +176,35 @@ function load(base, { fetch = async () => new Response(WEBP), model = { id: "vis
   const tools = new Map();
   const handlers = new Map();
   const fetched = [];
+  const loadouts = []; // every pi.setActiveTools call
+  let active = ["read", "bash"];
   ext.xiaohongshu({ base, gate: (job) => job(), fetch: async (url, init) => { fetched.push(url); return fetch(url, init); } })({
     registerTool: (tool) => tools.set(tool.name, tool), on: (event, handler) => handlers.set(event, handler),
+    getActiveTools: () => [...active], setActiveTools: (names) => { active = [...names]; loadouts.push(active); },
   });
   const ctx = { model };
   const run = (name, params, signal) => tools.get(name).execute("call", params, signal, undefined, ctx);
-  const fire = (event) => handlers.get(event)({ type: event }, ctx);
-  return { tools, run, fire, fetched, ctx };
+  const fire = (event, fields = {}) => handlers.get(event)({ type: event, ...fields }, ctx);
+  return { tools, run, fire, fetched, ctx, loadouts };
 }
 
 const text = (result) => result.content.filter((part) => part.type === "text").map((part) => part.text).join("\n");
+
+test("the tools start inactive and join the loadout once a user message names Xiaohongshu or last30days", () => {
+  const { tools, fire, loadouts } = load("http://unused");
+  for (const tool of tools.values()) assert.equal(tool.defaultActive, false);
+  fire("before_agent_start", { messageType: "user", prompt: "上海医保怎么交" });
+  fire("before_agent_start", { messageType: "custom", message: { content: "小红书" } });
+  assert.deepEqual(loadouts, []);
+  fire("before_agent_start", { messageType: "user", prompt: "去小红书上看看大家怎么说" });
+  assert.deepEqual(loadouts, [["read", "bash", "xiaohongshu_search", "xiaohongshu_note"]]);
+  fire("before_agent_start", { messageType: "user", prompt: "小红书第二篇的图呢" }); // already active
+  assert.equal(loadouts.length, 1);
+  for (const prompt of ["用 last30days 调研：上海医保", "https://www.xiaohongshu.com/explore/x", "XHS 上有吗", "红书"]) {
+    assert.match(prompt, ext.NAMED);
+  }
+  for (const prompt of ["xhs2026.png 打不开", "小红莓"]) assert.doesNotMatch(prompt, ext.NAMED);
+});
 
 test("search sends filters only when they differ from the defaults", async () => {
   const fake = await service(() => ok({ feeds: [feed(ID, "上海医保")], count: 1 }));
@@ -254,7 +273,7 @@ test("three failures in a row stop requests until the user writes again; gone no
   await assert.rejects(run("xiaohongshu_search", { keyword: "a" }), /^Error: 小红书请求已连续失败 3 次（可能是登录过期或被风控），这一轮不再请求/);
   assert.equal(fake.requests.length, sent);
 
-  fire("before_agent_start");
+  fire("before_agent_start", { messageType: "user", prompt: "继续" });
   answer = ok({ feeds: [] });
   assert.equal(text(await run("xiaohongshu_search", { keyword: "a" })), "小红书搜索「a」：没有结果。");
 });
@@ -274,7 +293,7 @@ test("past the suggested amount the results remind the model to ask the user", a
   const { run, fire } = load(fake.base);
   for (let i = 1; i < ext.BUDGET.search; i++) assert.doesNotMatch(text(await run("xiaohongshu_search", { keyword: `k${i}` })), /先问用户/);
   assert.match(text(await run("xiaohongshu_search", { keyword: "k8" })), /这一轮已搜 8 次，建议上限 8；还要更多先问用户。/);
-  fire("before_agent_start");
+  fire("before_agent_start", { messageType: "user", prompt: "继续" });
   assert.doesNotMatch(text(await run("xiaohongshu_search", { keyword: "k9" })), /先问用户/);
 });
 

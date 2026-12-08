@@ -3,6 +3,10 @@
  * xiaohongshu-mcp service (127.0.0.1:18060, with its own QR login; see README). link.sh links this file only
  * where the service is installed.
  *
+ * The tools start inactive, so other chats do not carry their definitions: a user message that names
+ * Xiaohongshu (or last30days, which may search it) activates them before its first request, and Pi keeps
+ * them in that session's loadout from then on, across resume.
+ *
  * Every request makes the service open a browser on the user's account, so the requests of all Pi
  * processes pass one gate kept in files: at most two at a time, starts 1–3 s apart. Results keep what a
  * reader needs; a note's images come back only when the model asks for them by number. How much one user
@@ -29,6 +33,9 @@ const NOTE_MS = 150_000;
 const SORTS = ["综合", "最新", "最多点赞", "最多评论", "最多收藏"];
 const TYPES = ["不限", "视频", "图文"];
 const TIMES = ["不限", "一天内", "一周内", "半年内"];
+const TOOLS = ["xiaohongshu_search", "xiaohongshu_note"];
+/** A user message that names Xiaohongshu, pastes one of its links, or starts last30days. */
+export const NAMED = /小红书|红书|xiaohongshu|xhslink|rednote|\bxhs\b|last30days/i;
 
 export interface Options {
   base: string;
@@ -277,7 +284,13 @@ export function xiaohongshu(options: Options) {
       failures = 0;
       stopped = undefined;
     };
-    pi.on("before_agent_start", () => void reset());
+    pi.on("before_agent_start", (event) => {
+      if (event.messageType !== "user") return;
+      reset();
+      if (!NAMED.test(event.prompt ?? "")) return;
+      const active = pi.getActiveTools();
+      if (!TOOLS.every((name) => active.includes(name))) pi.setActiveTools([...new Set([...active, ...TOOLS])]);
+    });
     pi.on("session_start", () => {
       reset();
       notes.clear();
@@ -318,9 +331,10 @@ export function xiaohongshu(options: Options) {
     pi.registerTool({
       name: "xiaohongshu_search",
       label: "小红书搜索",
-      description: "在小红书站内搜笔记，返回约 20 篇：标题、作者、发布日期、类型、赞/评/藏和链接。用户在这场聊天里要求查小红书时才用"
-        + "（last30days 按它的规则搜小红书也算），用户没提就不要用、也不要提议。几个关键词可以在同一条回复里一起调用，会自动排队。"
+      description: "在小红书站内搜笔记，返回约 20 篇：标题、作者、发布日期、类型、赞/评/藏和链接。用户要求查小红书时才用"
+        + "（last30days 按它的规则搜小红书也算）。几个关键词可以在同一条回复里一起调用，会自动排队。"
         + `用户每条消息大约搜 ${BUDGET.search} 次、读 ${BUDGET.note} 篇为宜，要更多先问用户。不要用 bash、curl 或脚本直接调本机的小红书服务。`,
+      defaultActive: false,
       parameters: Type.Object({
         keyword: Type.String({ description: "搜索词，用中文" }),
         sort: Type.Optional(StringEnum(SORTS, { description: "默认综合" })),
@@ -341,7 +355,8 @@ export function xiaohongshu(options: Options) {
       name: "xiaohongshu_note",
       label: "小红书笔记",
       description: "读一篇小红书笔记：正文、发布时间、IP 属地、赞/评/藏/转、评论和图片张数。图片按需看：用 images 给序号取回图片直接看；"
-        + "已经读过的笔记只要图片时不会重新读笔记。用户在这场聊天里要求查小红书时才用。几篇可以在同一条回复里一起调用，会自动排队。",
+        + "已经读过的笔记只要图片时不会重新读笔记。用户要求查小红书时才用。几篇可以在同一条回复里一起调用，会自动排队。",
+      defaultActive: false,
       parameters: Type.Object({
         url: Type.String({ description: "带 xsec_token 的笔记链接，用 xiaohongshu_search 或 last30days 结果里的" }),
         comments: Type.Optional(Type.Integer({ minimum: 0, maximum: MAX_COMMENTS, description: "要几条评论，默认 10；超过 10 条要多等一会儿" })),
