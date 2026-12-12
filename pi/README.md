@@ -136,6 +136,7 @@ Pi 自带的 `Ctrl+V` 会把剪贴板里的图片存成临时文件，再把路�
 - **追问**：Codex 用 `codex exec resume <thread_id>`，Claude Code 用 `--resume <会话 id>`，都要回到原来的目录运行。
 - **只在主对话里用**：`subagent` 的只读子代理已经套在 `sandbox-exec` 里，macOS 不允许沙箱嵌套，在里面启动 Codex 报 `sandbox_apply: Operation not permitted`。
 - **主机**（2026-11-14 实测）：Codex 0.164 的只读档沙箱和 Mac 一样，2 个子代理正常并行；但加了 `--ephemeral`（不存会话）时它派不出子代理，报 `collab spawn failed`，主代理会自己把活做了，所以 skill 不用这个参数。Claude Code 在 Linux 上的沙箱要 bubblewrap 和 socat，2026-11-14 给主机装了 socat（`sudo apt-get install socat`），之后只读档实测同样能联网、连 learn 的视频服务、只写自己的目录。缺这两样时 Claude Code 启动就报 `sandbox required but unavailable` 并退出，不调用模型，也不会退回成无沙箱运行。
+- **Codex 的模型**（2026-12-12）：默认从 `gpt-6.1-sol` 换成 `gpt-6.3-astra`（effort high），最难的活把 effort 提到 `xhigh`，不再换用 `gpt-6-astra`。主机的 Codex（npm 全局安装，前缀 `~/.local`）同日从 0.164.0 升到 0.177.3，与 Mac 相同：升级前用它跑 `gpt-6.3-astra` 直接失败（exit 1），升级后两台机器各发一条 `gpt-6.3-astra` high 请求都正常回答。
 - **测试留下的记录**：两个 CLI 的会话默认都会保存，会出现在 Codex 和 Claude Code 各自的历史里；Codex 每个子代理单独存一份，`codex delete --force <id>` 删父会话时一起删掉，Claude Code 用 `claude purge <运行目录>/work`。
 
 ### HTML 页面（answer-me-with-html）

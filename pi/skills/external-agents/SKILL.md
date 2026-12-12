@@ -11,7 +11,7 @@ Codex 和 Claude Code 是本机装好并已登录的另外两个编程代理。�
 
 | | Codex | Claude Code |
 | --- | --- | --- |
-| 模型 | `gpt-6.1-sol`（默认）；最难的活用 `gpt-6-astra` | `sonnet`（默认）；最难的活用 `opus` |
+| 模型 | `gpt-6.3-astra`（默认，effort high）；最难的活把 effort 提到 `xhigh` | `sonnet`（默认）；最难的活用 `opus` |
 | 额度 | ChatGPT 套餐，和这里的 openai 模型共用一份 | Claude Pro，额度小，每次光起步就要约 2 万 token |
 | 子代理 | 一个一个派出，间隔几秒 | 一次派出，同时开始 |
 | 运行中 | 什么都不显示，等它做完 | 每个子代理开始、结束各显示一行 |
@@ -44,7 +44,7 @@ mkdir -p ~/.cache/external-agents && RUN=$(mktemp -d ~/.cache/external-agents/XX
 
 ```sh
 RUN=<运行目录>
-codex exec -m gpt-6.1-sol -c 'model_reasoning_effort="high"' \
+codex exec -m gpt-6.3-astra -c 'model_reasoning_effort="high"' \
   -s workspace-write -C "$RUN/work" -c 'sandbox_workspace_write.network_access=true' \
   -c 'agents.max_concurrent_threads_per_session=4' --skip-git-repo-check \
   --json -o "$RUN/answer.md" - < "$RUN/task.md" > "$RUN/events.jsonl" 2> "$RUN/progress.log"
@@ -60,7 +60,7 @@ echo "exit=$?"; cat "$RUN/answer.md"
 
 ```sh
 RUN=<运行目录>; cd "$RUN/work"   # 可写档 cd 到项目目录
-codex exec --skip-git-repo-check resume <thread_id> -m gpt-6.1-sol -c 'model_reasoning_effort="high"' \
+codex exec --skip-git-repo-check resume <thread_id> -m gpt-6.3-astra -c 'model_reasoning_effort="high"' \
   -c 'sandbox_mode="workspace-write"' -c 'sandbox_workspace_write.network_access=true' \
   --json -o "$RUN/answer-2.md" - < "$RUN/followup.md" > "$RUN/events-2.jsonl" 2>> "$RUN/progress.log"
 echo "exit=$?"; cat "$RUN/answer-2.md"
