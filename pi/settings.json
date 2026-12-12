@@ -17,6 +17,7 @@
     "openai/gpt-6.2-sol": "high",
     "openai/gpt-6-astra": "xhigh",
     "openai/gpt-6.2-astra": "xhigh",
+    "openai/gpt-6.3-astra": "xhigh",
     "google-vertex/gemini-4-argon": "high",
     "google-vertex/gemini-4-hydrogen": "xhigh",
     "google-vertex/gemini-4-neon": "xhigh",
@@ -24,7 +25,7 @@
   },
   "enabledModels": [
     "openai/gpt-6.2-sol:high",
-    "openai/gpt-6.2-astra:xhigh",
+    "openai/gpt-6.3-astra:xhigh",
     "claude-bridge/claude-opus-5-5:xhigh",
     "google-vertex/gemini-4-hydrogen:xhigh",
     "opencode-go/deepseek-v4.1-flash:high"

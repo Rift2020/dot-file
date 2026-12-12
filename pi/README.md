@@ -8,7 +8,7 @@
 | --- | --- |
 | `settings.json` | 可跨机器同步的偏好：项目信任、界面、上下文压缩、默认模型、轮换与插件列表 |
 | `web-search.json` | pi-web-access 的 Clash fake-IP 地址池兼容设置、联网工具加载方式和托管抓取兜底；不存放密钥 |
-| `models.json` | 内置模型的元数据覆盖，目前把 GPT-6.1 Sol、GPT-6.2 Sol 和 GPT-6.2 Astra 的上下文窗口设为 500K（见下文）；不存放端点或密钥 |
+| `models.json` | 内置模型的元数据覆盖，目前把 GPT-6.1 Sol、GPT-6.2 Sol、GPT-6.2 Astra 和 GPT-6.3 Astra 的上下文窗口设为 500K（见下文）；不存放端点或密钥 |
 | `claude-bridge.json` | pi-claude-bridge 的设置：不加 Claude Code 自己的系统提示预设，只发 Pi 渲染的提示（见下文） |
 | `AGENTS.md` | 中文协作、简单任务直接执行、复杂任务先讨论、尊重只读要求、难以撤销的操作先确认、证据与交付约定 |
 | `extensions/base-prompt.ts` | 全局扩展：替换 Pi 默认系统提示的身份句，去掉固定的“Be concise”，并告诉每个会话当天日期 |
@@ -81,7 +81,7 @@ Pi 默认系统提示的开头是 “You are an expert coding assistant…”，
 - **生成方式**照 Claude Code 的做法：用当前会话的模型和完整对话，末尾追加 Claude Code 的回顾指令（另加一句：用户写中文就用中文，不超过 80 字）；thinking 跟随会话（high 及以下同档，xhigh、max 用 low），禁止调用工具，超过 400 字符截断。请求沿用主对话最近一次实际请求的系统提示和工具列表（Pi 自己只知道 base-prompt 改写前的提示），并去掉会话里记录系统提示变化的条目，前缀与主对话一致。OpenAI 的提示缓存按推理档位区分，同档才能复用主对话的缓存：2026-10-16 用约 2.8 万 token 的对话实测，high 同档回顾约 $0.006、4–9 秒，固定用 low 则整段按原价约 $0.057、4–6 秒；xhigh 同档要 11–15 秒，所以 xhigh、max 会话仍用 low，按原价计。
 - **显示与保存**：回顾作为自定义条目存进会话记录，翻历史还能看到，但不会发给模型；learn 的整理也会跳过它。条目里另存了模型和用量（输入、缓存命中、输出、花费）。
 - **开关**：`/recap off`、`/recap on` 或 `/recap`（切换），所有模型共用；`/recap status` 查看。状态存在 `~/.pi/agent/extensions/recap.json`，留在本机、不提交 Git，新会话、`/reload` 和重启沿用；没有这个文件时为开启。
-- **模型黑名单**：`recap.ts` 里的 `EXCLUDED_MODELS`，目前是 `openai/gpt-6-astra` 和 `openai/gpt-6.2-astra`；名单里的模型无论开关如何都不生成回顾。
+- **模型黑名单**：`recap.ts` 里的 `EXCLUDED_MODELS`，目前是 `openai/gpt-6-astra`、`openai/gpt-6.2-astra` 和 `openai/gpt-6.3-astra`；名单里的模型无论开关如何都不生成回顾。
 
 ### 粘贴图片
 
@@ -257,9 +257,9 @@ Jina Reader 是最后一道兜底。2026-10-16 实测它救回了本机抓取失
 
 实测（2026-11-25，Mac 的 learn 终端聊天，`/temp` 会话，Opus 5.5 high）：它答对了系统提示里的星期，并经 Pi 的 bash 跑了命令。服务器按五小时套餐窗口计（`rateLimitType: five_hour`，`isUsingOverage: false`）。这个账号的 Extra Usage 是关的（`org_level_disabled`），所以被误判也只会报 400，不会扣钱。系统提示加工具约 1.98 万 token，第二次请求全部命中缓存。
 
-Fast 使用社区 [pi-gpt-fast-extension](https://github.com/dingdinglz/pi-gpt-fast-extension)，固定在 1.3.0 的提交 `0f635de`（11-18）。`/fast on`、`/fast off` 和 `/fast` 保存最后一次开关；新会话、`/new`、`/resume`、`/reload` 和重启恢复该状态，`/fast status` 查看状态。首次默认关闭。插件只在请求里加 `service_tier: "priority"`，不改变 thinking、模型、提示或工具，也不冒充 Codex 客户端。状态文件 `~/.pi/agent/extensions/fast-mode.json` 留在本机，不提交 Git；两台机器上它的 `models` 只列 `openai/gpt-6.2-sol` 和 `openai/gpt-6.2-astra`，别的模型开着 Fast 也照常请求（`/fast status` 会说 inactive）。新模型实测有加速再加进去。
+Fast 使用社区 [pi-gpt-fast-extension](https://github.com/dingdinglz/pi-gpt-fast-extension)，固定在 1.3.0 的提交 `0f635de`（11-18）。`/fast on`、`/fast off` 和 `/fast` 保存最后一次开关；新会话、`/new`、`/resume`、`/reload` 和重启恢复该状态，`/fast status` 查看状态。首次默认关闭。插件只在请求里加 `service_tier: "priority"`，不改变 thinking、模型、提示或工具，也不冒充 Codex 客户端。状态文件 `~/.pi/agent/extensions/fast-mode.json` 留在本机，不提交 Git；两台机器上它的 `models` 只列 `openai/gpt-6.2-sol`、`openai/gpt-6.2-astra` 和 `openai/gpt-6.3-astra`，别的模型开着 Fast 也照常请求（`/fast status` 会说 inactive）。新模型实测有加速再加进去。
 
-实测（2026-11-28，Mac，经 ChatGPT 登录，low 推理，约 350 token 输出，开关交替成对）：GPT-6.2 Sol 6 对，50 → 71 tok/s，每对 1.39–1.50 倍；GPT-6.2 Astra 6 对，32 → 51 tok/s，每对 1.29–1.81 倍。首个 token 都在 2 秒上下，不变，所以短回复的总耗时省得少一些。GPT-6.1 Sol 4 对没有加速（0.76–0.94 倍），10-29 测它看不出提速正是这个原因。后端回报的 `service_tier` 一律是 `default`，不能拿来判断。Fast 按两倍消耗套餐额度。
+实测（2026-11-28，Mac，经 ChatGPT 登录，low 推理，约 350 token 输出，开关交替成对）：GPT-6.2 Sol 6 对，50 → 71 tok/s，每对 1.39–1.50 倍；GPT-6.2 Astra 6 对，32 → 51 tok/s，每对 1.29–1.81 倍。首个 token 都在 2 秒上下，不变，所以短回复的总耗时省得少一些。GPT-6.1 Sol 4 对没有加速（0.76–0.94 倍），10-29 测它看不出提速正是这个原因。GPT-6.3 Astra（2026-12-12，同样做法，Pi 1.10.0）6 对，26 → 39 tok/s，每对 1.38–1.69 倍，总耗时中位数 16.7 → 11.8 秒，因此加入名单。后端回报的 `service_tier` 一律是 `default`，不能拿来判断。Fast 按两倍消耗套餐额度。
 
 `background-service-tier.ts` 对非 TUI 的 OpenAI 请求（print、JSON、RPC）明确设置 `service_tier: "default"`，包括 learn 的摘要、选材与阅读加工；不会修改 Fast 状态文件。learn 的手机聊天例外：它以 RPC 模式运行、对面是人，进程带 `LEARN_MANUAL_SESSION=1`，和终端一样沿用 `/fast`。社区插件尊重已有 `service_tier`，因此无论这两个扩展的加载顺序如何，后台都保持普通档位。learn 的整理不加载全局插件，不读取 Fast 开关；recap 用 runtime 直接调用，子代理的会话不加载全局扩展，都不经过社区插件。
 
@@ -281,16 +281,16 @@ Fast 使用社区 [pi-gpt-fast-extension](https://github.com/dingdinglz/pi-gpt-f
 使用 Pi 原生 `enabledModels`，按以下顺序循环；`Ctrl+L` 的模型选择器也默认只列这几项（learn 聊天和手机端的模型列表同样取自这里，但手机端的列表不加载插件，没有第 3 项）：
 
 1. GPT-6.2 Sol：`openai/gpt-6.2-sol:high`（默认模型）
-2. GPT-6.2 Astra：`openai/gpt-6.2-astra:xhigh`
+2. GPT-6.3 Astra：`openai/gpt-6.3-astra:xhigh`
 3. Claude Opus 5.5（经 pi-claude-bridge）：`claude-bridge/claude-opus-5-5:xhigh`（用 Claude 订阅额度，需要 Claude Code 已登录；插件把 Pi 的 `xhigh` 按模型目录原样传成 Claude Code 的 effort `xhigh`，见下文）
 4. Gemini 4 Hydrogen：`google-vertex/gemini-4-hydrogen:xhigh`（需要 Vertex AI 认证；与 learn 后台任务同一个模型）
 5. DeepSeek V4.1 Flash（经 OpenCode Go）：`opencode-go/deepseek-v4.1-flash:high`（需要 OpenCode API key）
 
-2026-11-18 从 GPT-6.1 Sol、GPT-6 Astra、Gemini 4 Argon 换成 GPT-6.2 Sol、GPT-6.2 Astra、Gemini 4 Hydrogen；2026-11-19 Hydrogen 换成 Neon（$3/$15，Hydrogen 为 $1.50/$7.50；learn 的后台任务仍用 Hydrogen，不受这个列表影响）；2026-11-26 随 Pi 1.6.1 升级将 Neon 和 Hydrogen 默认强度升到 `xhigh`；2026-11-28 加入桥接的 Claude Opus 5.5 `xhigh`，排第 3；2026-12-07 Neon 换回 Hydrogen `xhigh`：Vertex 对 Neon 越来越多地按请求返回 403 `PERMISSION_DENIED`（“Access requires an eligible paid billing account in a supported region”），Mac 和主机实测大多被拒，Hydrogen 同时全部成功，Pi 又不重试这条错误，多步的一轮很少能跑完。新型号要先 `pi update --models` 刷新本机模型目录，Pi 才认识。
+2026-11-18 从 GPT-6.1 Sol、GPT-6 Astra、Gemini 4 Argon 换成 GPT-6.2 Sol、GPT-6.2 Astra、Gemini 4 Hydrogen；2026-11-19 Hydrogen 换成 Neon（$3/$15，Hydrogen 为 $1.50/$7.50；learn 的后台任务仍用 Hydrogen，不受这个列表影响）；2026-11-26 随 Pi 1.6.1 升级将 Neon 和 Hydrogen 默认强度升到 `xhigh`；2026-11-28 加入桥接的 Claude Opus 5.5 `xhigh`，排第 3；2026-12-07 Neon 换回 Hydrogen `xhigh`：Vertex 对 Neon 越来越多地按请求返回 403 `PERMISSION_DENIED`（“Access requires an eligible paid billing account in a supported region”），Mac 和主机实测大多被拒，Hydrogen 同时全部成功，Pi 又不重试这条错误，多步的一轮很少能跑完；2026-12-12 随 Pi 1.10.0 升级，GPT-6.2 Astra 换成 GPT-6.3 Astra `xhigh`（模型目录里两者价格、窗口和推理档位相同，6.3 同样不支持 `off`）。新型号要先 `pi update --models` 刷新本机模型目录，Pi 才认识。
 
 在 Pi 输入界面按 `Ctrl+P` 切到下一项，按 `Ctrl+Shift+P` 切到上一项；每次轮换同时应用该项指定的 effort。可用 `/thinking` 或 `Shift+Tab` 临时调整，下一次轮换回该模型时仍采用列表中的强度。
 
-默认启动使用 `defaultProvider: "openai"`、`defaultModel: "gpt-6.2-sol"`、`defaultThinkingLevel: "high"`。`modelThinkingLevels` 声明各模型的默认 effort（两代 Sol 为 `high`、两代 Astra 为 `xhigh`、Argon 为 `high`、Hydrogen 和 Neon 为 `xhigh`、DeepSeek 为 `high`），通过 `/model` 切换时也会应用；快捷轮换以 `enabledModels` 中的显式强度为准。实际启动仍受可用认证与命令行覆盖规则影响；继续历史会话会恢复原会话的模型和 effort。修改仓库中的设置后运行 `link.sh`，重新启动 Pi 使默认值与轮换列表生效。
+默认启动使用 `defaultProvider: "openai"`、`defaultModel: "gpt-6.2-sol"`、`defaultThinkingLevel: "high"`。`modelThinkingLevels` 声明各模型的默认 effort（两代 Sol 为 `high`、三代 Astra 为 `xhigh`、Argon 为 `high`、Hydrogen 和 Neon 为 `xhigh`、DeepSeek 为 `high`），通过 `/model` 切换时也会应用；快捷轮换以 `enabledModels` 中的显式强度为准。实际启动仍受可用认证与命令行覆盖规则影响；继续历史会话会恢复原会话的模型和 effort。修改仓库中的设置后运行 `link.sh`，重新启动 Pi 使默认值与轮换列表生效。
 
 这里只限制快捷轮换范围，仍可用 `/model` 选择其他已接入模型。不需要预设扩展、提示词模板或 Skill。
 
@@ -298,7 +298,7 @@ Fast 使用社区 [pi-gpt-fast-extension](https://github.com/dingdinglz/pi-gpt-f
 
 Pi 给 `openai` 提供方的 GPT 模型统一标 272K：用 API key 直连时，输入超过 272K 的请求整次按 2 倍输入价计费，Pi 默认停在这条线以下。这里用的是 Sign in with ChatGPT，OpenAI 说明 GPT-6.1 Sol 在订阅额度内没有长上下文附加费，Codex 和 ChatGPT Work 的默认窗口是 500K，所以 `models.json` 用 `modelOverrides` 把 `openai/gpt-6.1-sol` 设为 500K，自动压缩从约 256K 推迟到约 484K。
 
-2026-11-18 起 GPT-6.2 Sol 和 GPT-6.2 Astra 也设为 500K。依据是 Codex 官方模型目录（openai/codex `codex-rs/models-manager/models.json`，11-17 的提交 `6c0cee5`）：6.2 Sol 默认 `context_window` 500K，和 6.1 Sol 相同；6.2 Astra 默认 272K，但两者的 `max_context_window` 都是 872K，Codex 源码里这个字段的含义是“config 覆盖允许的最大窗口”，即在 Codex 里用 `model_context_window` 把 Astra 调到 500K 是官方允许的。旧的 GPT-6 Astra 也是 272K/872K，没有跟着改。上下文越长，每条消息消耗的订阅额度越多，Astra 本身又是消耗最大的一档；还没有在这条线路上实际发过超过 272K 的请求。用 API key 时，超过 272K 的请求按长上下文价格计费。
+2026-11-18 起 GPT-6.2 Sol 和 GPT-6.2 Astra 也设为 500K。依据是 Codex 官方模型目录（openai/codex `codex-rs/models-manager/models.json`，11-17 的提交 `6c0cee5`）：6.2 Sol 默认 `context_window` 500K，和 6.1 Sol 相同；6.2 Astra 默认 272K，但两者的 `max_context_window` 都是 872K，Codex 源码里这个字段的含义是“config 覆盖允许的最大窗口”，即在 Codex 里用 `model_context_window` 把 Astra 调到 500K 是官方允许的。旧的 GPT-6 Astra 也是 272K/872K，没有跟着改。2026-12-12 GPT-6.3 Astra 也设为 500K：Codex 目录 12-11 的提交 `219674a` 给它的仍是 272K/872K，与 6.2 Astra 相同。上下文越长，每条消息消耗的订阅额度越多，Astra 本身又是消耗最大的一档；还没有在这条线路上实际发过超过 272K 的请求。用 API key 时，超过 272K 的请求按长上下文价格计费。
 
 learn 读同一个 `models.json`，聊天和整理也按 500K 计算。改动在新开的 Pi 会话或 `/model` 重新加载后生效；learn 的常驻服务要重启。
 
