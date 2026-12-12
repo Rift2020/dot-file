@@ -36,8 +36,10 @@ import { Type } from "typebox";
 /** The model whitelist. `thinking` is the default when a task names none; without it, settings decide. */
 export const MODELS: Record<string, { model: string; thinking?: string }> = {
   flash: { model: "opencode-go/deepseek-v4.1-flash", thinking: "max" },
-  sol: { model: "openai/gpt-6.2-sol" },
+  astra: { model: "openai/gpt-6.3-astra", thinking: "high" },
 };
+/** Names taken off the whitelist: a follow-up of a subagent started under one keeps its old model. */
+const RETIRED: Record<string, string> = { sol: "openai/gpt-6.2-sol" };
 const MAX_DEPTH = 2;
 const RUNNING_PER_LEVEL = 4;
 const WARN_BYTES = 5 * 1024 ** 3;
@@ -255,7 +257,7 @@ export function subagents(options: Options) {
         const entry = manager.getEntries().find((item) => item.type === "custom" && item.customType === ENTRY);
         choice = (entry as { data?: Choice } | undefined)?.data ?? { model: "flash", tools: "read" };
       }
-      const target = models[choice.model]?.model;
+      const target = models[choice.model]?.model ?? (task ? undefined : RETIRED[choice.model]);
       const slash = target?.indexOf("/") ?? -1;
       const model = target && ctx.modelRegistry.find(target.slice(0, slash), target.slice(slash + 1));
       if (!model) throw new Error(`模型 ${target ?? choice.model} 不可用`);
@@ -300,7 +302,7 @@ export function subagents(options: Options) {
       parameters: Type.Object({
         tasks: Type.Array(Type.Object({
           task: Type.String({ description: "Complete instructions; the subagent sees nothing of this conversation" }),
-          model: Type.Optional(StringEnum(Object.keys(models), { description: "Default flash (cheap); sol is stronger" })),
+          model: Type.Optional(StringEnum(Object.keys(models), { description: "Default flash (cheap); astra is stronger" })),
           thinking: Type.Optional(StringEnum(["low", "medium", "high", "xhigh", "max"])),
           tools: Type.Optional(StringEnum(["read", "write"], { description: "read (default): read tools, web, and "
             + "bash sandboxed to its own empty directory, e.g. for git clone. write: may edit the working directory" })),

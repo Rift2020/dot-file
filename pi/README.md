@@ -18,7 +18,7 @@
 | `extensions/turn-time.ts` | 全局扩展：仿 Claude Code，运行中输入框边框显示 `Working 1m 5s`，结束后在对话里补一行 `✻ Worked for 5m 26s · done 14:16`；只在终端显示，不写入会话 |
 | `extensions/idle-notify.ts` | 全局扩展：仿 Claude Code，回复结束时 kitty 窗口不在焦点上、一分钟内也没切回来，就弹一条 kitty 通知（见下文） |
 | `extensions/background-service-tier.ts` | 全局扩展：非交互 OpenAI 请求固定 Standard，保留手动会话保存的 Fast 开关（见下文） |
-| `extensions/subagent.ts` | 全局扩展：`subagent` 工具，派几个子代理并行做事、各自交回结论；最多两层，只在前台运行，模型限 flash 和 sol；`/subagent-clean` 清理子代理目录（见下文） |
+| `extensions/subagent.ts` | 全局扩展：`subagent` 工具，派几个子代理并行做事、各自交回结论；最多两层，只在前台运行，模型限 flash 和 astra；`/subagent-clean` 清理子代理目录（见下文） |
 | `extensions/xiaohongshu.ts` | 全局扩展：`xiaohongshu_search`、`xiaohongshu_note` 两个工具，经本机的 xiaohongshu-mcp 服务搜小红书、读笔记，图片按需取回；只在提到小红书或 last30days 的聊天里加载；本机所有 Pi 进程共用排队，同时最多 2 个请求；只在装了服务的机器上链接（见下文） |
 | `skills/external-agents/` | 全局 skill：用户点名时把任务交给本机的 Codex（`codex exec`）或 Claude Code（`claude -p`），需要时让它们自己开子代理；`claude-progress.py` 把 Claude Code 的运行过程显示成每个子代理一行（见下文） |
 | `skills/html-page/` | 全局 skill：用户点名时把这一次的回答做成一页带图表的 HTML 页面（answer-me-with-html）；只在装了它的机器上链接（见下文） |
@@ -105,7 +105,7 @@ Pi 自带的 `Ctrl+V` 会把剪贴板里的图片存成临时文件，再把路�
 `extensions/subagent.ts` 注册 `subagent` 工具：主代理把几件事分给子代理，它们在同一个 Pi 进程里同时开工，做完后各自的最后一条回复合成一条工具结果交回。工具说明要求只在用户要求用子代理时才用，平时只占一个工具说明（约 1.1k 字符，不到 300 token）。
 
 - **从空白开始**：子代理看不到主对话，任务说明要写全。它不加载其他扩展、技能和提示词模板，只有 Pi 默认的系统提示、`AGENTS.md` 和一段"你是子代理"的说明：最后一条回复原样交给主代理，不能向用户提问，回复只写结论和依据。像 `learn video` 怎么用，由主代理写进任务。
-- **模型**：只有 `flash`（`opencode-go/deepseek-v4.1-flash`，默认，思考 max）和 `sol`（`openai/gpt-6.2-sol`，思考沿用 `modelThinkingLevels`），名单在文件开头的 `MODELS`；每个任务可以另指定思考等级，模型不支持的等级由 Pi 取最接近的一档。
+- **模型**：只有 `flash`（`opencode-go/deepseek-v4.1-flash`，默认，思考 max）和 `astra`（`openai/gpt-6.3-astra`，思考 high），名单在文件开头的 `MODELS`；每个任务可以另指定思考等级，模型不支持的等级由 Pi 取最接近的一档。2026-12-12 以前第二档是 `sol`（`openai/gpt-6.2-sol`，思考沿用 `modelThinkingLevels`，即 high）；那时开的子代理按编号接着问，仍用 6.2 Sol（`RETIRED`）。
 - **并行**：一次调用的任务个数不限，每一层同时最多跑 4 个，其余排队。两层各用一个计数器，因为第 1 层子代理会占着名额等自己的孙代理，共用一个会卡死。
 - **层数**：子代理还能再派孙代理，孙代理没有这个工具，所以最多两层。
 - **工具档位**：
@@ -280,17 +280,17 @@ Fast 使用社区 [pi-gpt-fast-extension](https://github.com/dingdinglz/pi-gpt-f
 
 使用 Pi 原生 `enabledModels`，按以下顺序循环；`Ctrl+L` 的模型选择器也默认只列这几项（learn 聊天和手机端的模型列表同样取自这里，但手机端的列表不加载插件，没有第 3 项）：
 
-1. GPT-6.2 Sol：`openai/gpt-6.2-sol:high`（默认模型）
-2. GPT-6.3 Astra：`openai/gpt-6.3-astra:xhigh`
+1. GPT-6.3 Astra：`openai/gpt-6.3-astra:xhigh`
+2. GPT-6.2 Sol：`openai/gpt-6.2-sol:high`（备选）
 3. Claude Opus 5.5（经 pi-claude-bridge）：`claude-bridge/claude-opus-5-5:xhigh`（用 Claude 订阅额度，需要 Claude Code 已登录；插件把 Pi 的 `xhigh` 按模型目录原样传成 Claude Code 的 effort `xhigh`，见下文）
 4. Gemini 4 Hydrogen：`google-vertex/gemini-4-hydrogen:xhigh`（需要 Vertex AI 认证；与 learn 后台任务同一个模型）
 5. DeepSeek V4.1 Flash（经 OpenCode Go）：`opencode-go/deepseek-v4.1-flash:high`（需要 OpenCode API key）
 
-2026-11-18 从 GPT-6.1 Sol、GPT-6 Astra、Gemini 4 Argon 换成 GPT-6.2 Sol、GPT-6.2 Astra、Gemini 4 Hydrogen；2026-11-19 Hydrogen 换成 Neon（$3/$15，Hydrogen 为 $1.50/$7.50；learn 的后台任务仍用 Hydrogen，不受这个列表影响）；2026-11-26 随 Pi 1.6.1 升级将 Neon 和 Hydrogen 默认强度升到 `xhigh`；2026-11-28 加入桥接的 Claude Opus 5.5 `xhigh`，排第 3；2026-12-07 Neon 换回 Hydrogen `xhigh`：Vertex 对 Neon 越来越多地按请求返回 403 `PERMISSION_DENIED`（“Access requires an eligible paid billing account in a supported region”），Mac 和主机实测大多被拒，Hydrogen 同时全部成功，Pi 又不重试这条错误，多步的一轮很少能跑完；2026-12-12 随 Pi 1.10.0 升级，GPT-6.2 Astra 换成 GPT-6.3 Astra `xhigh`（模型目录里两者价格、窗口和推理档位相同，6.3 同样不支持 `off`）。新型号要先 `pi update --models` 刷新本机模型目录，Pi 才认识。
+2026-11-18 从 GPT-6.1 Sol、GPT-6 Astra、Gemini 4 Argon 换成 GPT-6.2 Sol、GPT-6.2 Astra、Gemini 4 Hydrogen；2026-11-19 Hydrogen 换成 Neon（$3/$15，Hydrogen 为 $1.50/$7.50；learn 的后台任务仍用 Hydrogen，不受这个列表影响）；2026-11-26 随 Pi 1.6.1 升级将 Neon 和 Hydrogen 默认强度升到 `xhigh`；2026-11-28 加入桥接的 Claude Opus 5.5 `xhigh`，排第 3；2026-12-07 Neon 换回 Hydrogen `xhigh`：Vertex 对 Neon 越来越多地按请求返回 403 `PERMISSION_DENIED`（“Access requires an eligible paid billing account in a supported region”），Mac 和主机实测大多被拒，Hydrogen 同时全部成功，Pi 又不重试这条错误，多步的一轮很少能跑完；2026-12-12 随 Pi 1.10.0 升级，GPT-6.2 Astra 换成 GPT-6.3 Astra `xhigh`（模型目录里两者价格、窗口和推理档位相同，6.3 同样不支持 `off`）；同日默认模型从 GPT-6.2 Sol 换成 GPT-6.3 Astra，Astra 排到第 1，6.2 Sol 退到第 2 作备选（learn 聊天的起始模型和档位由 learn 的 `models.chat` 决定，现在是 `openai/gpt-6.3-astra:high`）。新型号要先 `pi update --models` 刷新本机模型目录，Pi 才认识。
 
 在 Pi 输入界面按 `Ctrl+P` 切到下一项，按 `Ctrl+Shift+P` 切到上一项；每次轮换同时应用该项指定的 effort。可用 `/thinking` 或 `Shift+Tab` 临时调整，下一次轮换回该模型时仍采用列表中的强度。
 
-默认启动使用 `defaultProvider: "openai"`、`defaultModel: "gpt-6.2-sol"`、`defaultThinkingLevel: "high"`。`modelThinkingLevels` 声明各模型的默认 effort（两代 Sol 为 `high`、三代 Astra 为 `xhigh`、Argon 为 `high`、Hydrogen 和 Neon 为 `xhigh`、DeepSeek 为 `high`），通过 `/model` 切换时也会应用；快捷轮换以 `enabledModels` 中的显式强度为准。实际启动仍受可用认证与命令行覆盖规则影响；继续历史会话会恢复原会话的模型和 effort。修改仓库中的设置后运行 `link.sh`，重新启动 Pi 使默认值与轮换列表生效。
+默认启动使用 `defaultProvider: "openai"`、`defaultModel: "gpt-6.3-astra"`、`defaultThinkingLevel: "high"`；原生 Pi 新会话实际从轮换列表第 1 项起步（Pi 1.10.0 的 `findInitialModel`），即 6.3 Astra `xhigh`，`modelThinkingLevels` 里 Astra 也是 `xhigh`。`modelThinkingLevels` 声明各模型的默认 effort（两代 Sol 为 `high`、三代 Astra 为 `xhigh`、Argon 为 `high`、Hydrogen 和 Neon 为 `xhigh`、DeepSeek 为 `high`），通过 `/model` 切换时也会应用；快捷轮换以 `enabledModels` 中的显式强度为准。实际启动仍受可用认证与命令行覆盖规则影响；继续历史会话会恢复原会话的模型和 effort。修改仓库中的设置后运行 `link.sh`，重新启动 Pi 使默认值与轮换列表生效。
 
 这里只限制快捷轮换范围，仍可用 `/model` 选择其他已接入模型。不需要预设扩展、提示词模板或 Skill。
 

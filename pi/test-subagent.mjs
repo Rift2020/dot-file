@@ -241,6 +241,23 @@ test("a follow-up by id keeps the context, the model and the tools, also after a
   const none = await loaded.call([{ task: "x", followUp: "a9" }]);
   assert.equal(none.isError, true);
 });
+test("a follow-up of a subagent started under a retired name keeps its old model", async () => {
+  const old = ai.fauxProvider({ provider: "openai", models: [{ id: "gpt-6.2-sol", reasoning: true }] });
+  runtime.registerNativeProvider(old.provider);
+  old.setResponses([() => ai.fauxAssistantMessage("from sol")]);
+  script(() => "from flash");
+  const p = parent();
+  let loaded = p.load();
+  await loaded.call([{ task: "first" }]);
+  await loaded.fire("session_shutdown", { reason: "quit" });
+  const file = join(p.childDir(), "a1.jsonl");
+  writeFileSync(file, readFileSync(file, "utf8").replace('"model":"flash"', '"model":"sol"'));
+  loaded = p.load();
+  const again = await loaded.call([{ task: "second", followUp: "a1" }]);
+  assert.match(again.content[0].text, /^\[a1 · sol [a-z]+ · read · 0 次工具调用\]\nfrom sol$/);
+  const refused = await loaded.call([{ task: "new", model: "sol" }]);
+  assert.match(refused.content[0].text, /模型 sol 不可用/);
+});
 
 test("a child can start its own children, but they cannot go deeper", async () => {
   const requests = script(({ text, role }) => {
