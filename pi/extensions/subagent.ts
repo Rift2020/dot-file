@@ -35,7 +35,7 @@ import { Type } from "typebox";
 
 /** The model whitelist. `thinking` is the default when a task names none; without it, settings decide. */
 export const MODELS: Record<string, { model: string; thinking?: string }> = {
-  flash: { model: "opencode-go/deepseek-v4.1-flash", thinking: "max" },
+  flash: { model: "vercel-ai-gateway/deepseek/deepseek-v4.1-flash-1214", thinking: "high" },
   astra: { model: "openai/gpt-6.3-astra", thinking: "high" },
 };
 /** Names taken off the whitelist: a follow-up of a subagent started under one keeps its old model. */

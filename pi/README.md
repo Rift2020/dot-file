@@ -105,7 +105,7 @@ Pi 自带的 `Ctrl+V` 会把剪贴板里的图片存成临时文件，再把路�
 `extensions/subagent.ts` 注册 `subagent` 工具：主代理把几件事分给子代理，它们在同一个 Pi 进程里同时开工，做完后各自的最后一条回复合成一条工具结果交回。工具说明要求只在用户要求用子代理时才用，平时只占一个工具说明（约 1.1k 字符，不到 300 token）。
 
 - **从空白开始**：子代理看不到主对话，任务说明要写全。它不加载其他扩展、技能和提示词模板，只有 Pi 默认的系统提示、`AGENTS.md` 和一段"你是子代理"的说明：最后一条回复原样交给主代理，不能向用户提问，回复只写结论和依据。像 `learn video` 怎么用，由主代理写进任务。
-- **模型**：只有 `flash`（`opencode-go/deepseek-v4.1-flash`，默认，思考 max）和 `astra`（`openai/gpt-6.3-astra`，思考 high），名单在文件开头的 `MODELS`；每个任务可以另指定思考等级，模型不支持的等级由 Pi 取最接近的一档。2026-12-12 以前第二档是 `sol`（`openai/gpt-6.2-sol`，思考沿用 `modelThinkingLevels`，即 high）；那时开的子代理按编号接着问，仍用 6.2 Sol（`RETIRED`）。
+- **模型**：只有 `flash`（`vercel-ai-gateway/deepseek/deepseek-v4.1-flash-1214`，默认，思考 high；经 Vercel 时 Pi 最高只到 high）和 `astra`（`openai/gpt-6.3-astra`，思考 high），名单在文件开头的 `MODELS`；每个任务可以另指定思考等级，模型不支持的等级由 Pi 取最接近的一档。2026-12-12 以前第二档是 `sol`（`openai/gpt-6.2-sol`，思考沿用 `modelThinkingLevels`，即 high）；那时开的子代理按编号接着问，仍用 6.2 Sol（`RETIRED`）。
 - **并行**：一次调用的任务个数不限，每一层同时最多跑 4 个，其余排队。两层各用一个计数器，因为第 1 层子代理会占着名额等自己的孙代理，共用一个会卡死。
 - **层数**：子代理还能再派孙代理，孙代理没有这个工具，所以最多两层。
 - **工具档位**：
@@ -285,9 +285,9 @@ Fast 使用社区 [pi-gpt-fast-extension](https://github.com/dingdinglz/pi-gpt-f
 2. GPT-6.2 Sol：`openai/gpt-6.2-sol:high`（备选）
 3. Claude Opus 5.6（经 pi-claude-bridge）：`claude-bridge/claude-opus-5-6:xhigh`（用 Claude 订阅额度，上下文 1M，从插件 0.13.4 起；单次输出暂时最多 32K，因为插件自带的 Claude Code 还不认识 5.6，等插件升级 SDK；需要 Claude Code 已登录；插件把 Pi 的 `xhigh` 按模型目录原样传成 Claude Code 的 effort `xhigh`，见下文）
 4. Gemini 4 Hydrogen：`google-vertex/gemini-4-hydrogen:xhigh`（需要 Vertex AI 认证；与 learn 后台任务同一个模型）
-5. DeepSeek V4.1 Flash（经 OpenCode Go）：`opencode-go/deepseek-v4.1-flash:high`（需要 OpenCode API key）
+5. DeepSeek V4.1 Flash 1214（经 Vercel AI Gateway）：`vercel-ai-gateway/deepseek/deepseek-v4.1-flash-1214:high`（需要 Vercel AI Gateway 的 key，按量计费，每百万 token 输入 $0.25、输出 $1）
 
-2026-11-18 从 GPT-6.1 Sol、GPT-6 Astra、Gemini 4 Argon 换成 GPT-6.2 Sol、GPT-6.2 Astra、Gemini 4 Hydrogen；2026-11-19 Hydrogen 换成 Neon（$3/$15，Hydrogen 为 $1.50/$7.50；learn 的后台任务仍用 Hydrogen，不受这个列表影响）；2026-11-26 随 Pi 1.6.1 升级将 Neon 和 Hydrogen 默认强度升到 `xhigh`；2026-11-28 加入桥接的 Claude Opus 5.5 `xhigh`，排第 3；2026-12-07 Neon 换回 Hydrogen `xhigh`：Vertex 对 Neon 越来越多地按请求返回 403 `PERMISSION_DENIED`（“Access requires an eligible paid billing account in a supported region”），Mac 和主机实测大多被拒，Hydrogen 同时全部成功，Pi 又不重试这条错误，多步的一轮很少能跑完；2026-12-12 随 Pi 1.10.0 升级，GPT-6.2 Astra 换成 GPT-6.3 Astra `xhigh`（模型目录里两者价格、窗口和推理档位相同，6.3 同样不支持 `off`）；同日默认模型从 GPT-6.2 Sol 换成 GPT-6.3 Astra，Astra 排到第 1，6.2 Sol 退到第 2 作备选（learn 聊天的起始模型和档位由 learn 的 `models.chat` 决定，现在是 `openai/gpt-6.3-astra:high`）；2026-12-22 随 Pi 1.11.0 升级，桥接的 Claude Opus 5.5 换成 5.6 `xhigh`（实测算订阅额度，effort 仍是 `xhigh`）。新型号要先 `pi update --models` 刷新本机模型目录，Pi 才认识。
+2026-11-18 从 GPT-6.1 Sol、GPT-6 Astra、Gemini 4 Argon 换成 GPT-6.2 Sol、GPT-6.2 Astra、Gemini 4 Hydrogen；2026-11-19 Hydrogen 换成 Neon（$3/$15，Hydrogen 为 $1.50/$7.50；learn 的后台任务仍用 Hydrogen，不受这个列表影响）；2026-11-26 随 Pi 1.6.1 升级将 Neon 和 Hydrogen 默认强度升到 `xhigh`；2026-11-28 加入桥接的 Claude Opus 5.5 `xhigh`，排第 3；2026-12-07 Neon 换回 Hydrogen `xhigh`：Vertex 对 Neon 越来越多地按请求返回 403 `PERMISSION_DENIED`（“Access requires an eligible paid billing account in a supported region”），Mac 和主机实测大多被拒，Hydrogen 同时全部成功，Pi 又不重试这条错误，多步的一轮很少能跑完；2026-12-12 随 Pi 1.10.0 升级，GPT-6.2 Astra 换成 GPT-6.3 Astra `xhigh`（模型目录里两者价格、窗口和推理档位相同，6.3 同样不支持 `off`）；同日默认模型从 GPT-6.2 Sol 换成 GPT-6.3 Astra，Astra 排到第 1，6.2 Sol 退到第 2 作备选（learn 聊天的起始模型和档位由 learn 的 `models.chat` 决定，现在是 `openai/gpt-6.3-astra:high`）；2026-12-22 随 Pi 1.11.0 升级，桥接的 Claude Opus 5.5 换成 5.6 `xhigh`（实测算订阅额度，effort 仍是 `xhigh`）；2026-12-26 DeepSeek V4.1 Flash 从 OpenCode Go 换到 Vercel AI Gateway，因为 OpenCode Go 的订阅到期（403），版本仍是 1214。新型号要先 `pi update --models` 刷新本机模型目录，Pi 才认识。
 
 在 Pi 输入界面按 `Ctrl+P` 切到下一项，按 `Ctrl+Shift+P` 切到上一项；每次轮换同时应用该项指定的 effort。可用 `/thinking` 或 `Shift+Tab` 临时调整，下一次轮换回该模型时仍采用列表中的强度。
 

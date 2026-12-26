@@ -21,14 +21,14 @@
     "google-vertex/gemini-4-argon": "high",
     "google-vertex/gemini-4-hydrogen": "xhigh",
     "google-vertex/gemini-4-neon": "xhigh",
-    "opencode-go/deepseek-v4.1-flash": "high"
+    "vercel-ai-gateway/deepseek/deepseek-v4.1-flash-1214": "high"
   },
   "enabledModels": [
     "openai/gpt-6.3-astra:xhigh",
     "openai/gpt-6.2-sol:high",
     "claude-bridge/claude-opus-5-6:xhigh",
     "google-vertex/gemini-4-hydrogen:xhigh",
-    "opencode-go/deepseek-v4.1-flash:high"
+    "vercel-ai-gateway/deepseek/deepseek-v4.1-flash-1214:high"
   ],
   "hideThinkingBlock": true,
   "branchSummary": {
