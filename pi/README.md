@@ -19,6 +19,7 @@
 | `extensions/idle-notify.ts` | 全局扩展：仿 Claude Code，回复结束时 kitty 窗口不在焦点上、一分钟内也没切回来，就弹一条 kitty 通知（见下文） |
 | `extensions/background-service-tier.ts` | 全局扩展：非交互 OpenAI 请求固定 Standard，保留手动会话保存的 Fast 开关（见下文） |
 | `extensions/subagent.ts` | 全局扩展：`subagent` 工具，派几个子代理并行做事、各自交回结论；最多两层，只在前台运行，模型限 flash 和 astra；`/subagent-clean` 清理子代理目录（见下文） |
+| `extensions/nvim-context.ts` | 全局扩展：发消息时自动附上 Neovim 光标所在的文件和行；`/nvim` 开关，状态栏显示 `[nvim]`；只在 macOS 上链接（见下文） |
 | `extensions/xiaohongshu.ts` | 全局扩展：`xiaohongshu_search`、`xiaohongshu_note` 两个工具，经本机的 xiaohongshu-mcp 服务搜小红书、读笔记，图片按需取回；只在提到小红书或 last30days 的聊天里加载；本机所有 Pi 进程共用排队，同时最多 2 个请求；只在装了服务的机器上链接（见下文） |
 | `skills/external-agents/` | 全局 skill：用户点名时把任务交给本机的 Codex（`codex exec`）或 Claude Code（`claude -p`），需要时让它们自己开子代理；`claude-progress.py` 把 Claude Code 的运行过程显示成每个子代理一行（见下文） |
 | `skills/html-page/` | 全局 skill：用户点名时把这一次的回答做成一页带图表的 HTML 页面（answer-me-with-html）；只在装了它的机器上链接（见下文） |
@@ -33,6 +34,7 @@
 | `test-external-agents.mjs` | `claude-progress.py` 的进度行、结论、失败与被拒工具的测试（喂假的事件流，不调用 Claude） |
 | `test-turn-time.mjs` | 用时格式、实时计时、结束行，以及只在终端显示的测试 |
 | `test-idle-notify.mjs` | 通知转义码，以及离开、切回、中断、新一轮、关闭各种情况下发不发的测试 |
+| `test-nvim-context.mjs` | 光标、选区、未保存内容、多个 Neovim 的取舍、超时、去重、开关与状态栏的测试（开临时的 Neovim，不碰正在用的） |
 | `test-background-service-tier.mjs` | 验证交互保留 Fast、后台固定 Standard，以及两个扩展的加载顺序 |
 | `test-subagent.mjs` | 子代理的并行与排队、追问、嵌套层数、工具档位、沙箱、中断、抖动重试、花费合计与目录清理的测试（用 Pi 的假模型，不联网） |
 | `test-xiaohongshu.mjs` | 小红书工具的按需加载、结果精简、链接解析、跨进程排队与间隔、失败后停止、用量提醒、按需取图与缓存的测试（用假服务，不连小红书） |
@@ -99,6 +101,17 @@ Pi 自带的 `Ctrl+V` 会把剪贴板里的图片存成临时文件，再把路�
 - **通知**：kitty 的 OSC 99 通知，标题 `Pi · <目录名>`。带 `o=unfocused`，kitty 显示前会再确认一次窗口没焦点。声音用 macOS 给 kitty 通知配的声音（系统设置 → 通知 → kitty），扩展不另外响铃。点通知回到那个窗口或标签。同一个 Pi 进程的新通知替换旧的。
 - **焦点从哪来**：全屏模式下 Pi 自己打开了终端的焦点上报（`ESC[I` / `ESC[O`），但它的输入监听排在扩展前面，会把这两个信号吃掉，扩展的 `onTerminalInput` 收不到（Pi 1.5.2 `pi-tui/dist/tui-alt-screen.js` 的 `handleViewportInput`）。所以扩展直接在 `process.stdin` 上再挂一个只读的监听，不拦任何输入。
 - **范围**：只在终端界面（`ctx.mode === "tui"`）生效，手机（RPC）和打印模式不受影响，也不用 `ctx.ui.notify`（它会转发到手机）。焦点上报和通知都是转义码，所以 SSH 到服务器上跑也一样，由本机 kitty 弹。非全屏模式下 Pi 不打开焦点上报，扩展当作一直有焦点，不发；tmux 默认不转发 kitty 通知，这种情况没有处理。
+
+### Neovim 位置
+
+`extensions/nvim-context.ts` 让 agent 知道用户正在 Neovim 里看哪里，问“这里为什么这样写”时不用再说文件和行号：
+
+- **做法**：Neovim 启动时默认就监听一个 socket（macOS 上是 `$TMPDIR/nvim.<用户>/<随机>/nvim.<pid>.0`），不需要插件或配置。每次发消息时用 `nvim --server … --remote-expr` 问所有开着的 Neovim，约 25 ms；Neovim 停在按了一半的命令上时不会回答，300 ms 后放弃，这条消息就不附。用 Ctrl-Z 挂起的 Neovim 也能问到，因为界面和服务端是两个进程。
+- **附什么**：文件、行号和选区，不附代码，agent 需要时自己读。选区要还在可视模式里才算；只选了一行里的几个字时附上这几个字。文件有未保存的修改时，再附编辑器里选中的行，没有选区就附光标上下各 20 行，最多 8,000 字符。光标在帮助、终端这类没有文件的窗口里时，用上一个窗口。
+- **附哪个**：开着多个 Neovim 时取最近按过键（或刚打开）的。Pi 在 Git 仓库里启动时只认这个仓库里的文件；在家目录这类地方启动时不限。
+- **怎么附**：作为单独的一条消息跟在用户的话后面，界面上是一行灰字，不改写用户的原话，因为 learn 的整理和搜索按原话读。和上次附的一样就不再附；压缩或 `/tree` 之后重新附。agent 正在回答时插进去的消息不附。
+- **开关**：`/nvim on`、`/nvim off` 和 `/nvim`，`/nvim status` 查看现在会附什么。默认开，保存在本机的 `~/.pi/agent/extensions/nvim-context.json`，重启后保留。和 `/fast` 不同，已经开着的聊天也立即跟着变。开着并且有 Neovim 在运行时，状态栏显示 `[nvim]`，每 3 秒更新一次。
+- **范围**：只在终端界面（`ctx.mode === "tui"`）生效。Linux 的 socket 路径不同，`link.sh` 暂时只在 macOS 上链接它。
 
 ### 子代理
 
@@ -337,7 +350,7 @@ sh ~/.config/pi/link.sh   # 装好插件后再运行一次，给状态栏打补�
 
 ```sh
 sh -n ~/.config/pi/link.sh
-node --test ~/.config/pi/test-link.mjs ~/.config/pi/test-base-prompt.mjs ~/.config/pi/test-prompt-export.mjs ~/.config/pi/test-recap.mjs ~/.config/pi/test-paste-image.mjs ~/.config/pi/test-turn-time.mjs ~/.config/pi/test-idle-notify.mjs ~/.config/pi/test-subagent.mjs ~/.config/pi/test-external-agents.mjs ~/.config/pi/test-background-service-tier.mjs ~/.config/pi/test-xiaohongshu.mjs
+node --test ~/.config/pi/test-link.mjs ~/.config/pi/test-base-prompt.mjs ~/.config/pi/test-prompt-export.mjs ~/.config/pi/test-recap.mjs ~/.config/pi/test-paste-image.mjs ~/.config/pi/test-turn-time.mjs ~/.config/pi/test-idle-notify.mjs ~/.config/pi/test-subagent.mjs ~/.config/pi/test-external-agents.mjs ~/.config/pi/test-background-service-tier.mjs ~/.config/pi/test-xiaohongshu.mjs ~/.config/pi/test-nvim-context.mjs
 ```
 
 测试使用临时目录，不接触本机认证、会话或实际配置。

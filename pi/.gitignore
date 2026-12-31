@@ -19,6 +19,7 @@
 !test-external-agents.mjs
 !test-background-service-tier.mjs
 !test-xiaohongshu.mjs
+!test-nvim-context.mjs
 !extensions/
 !extensions/base-prompt.ts
 !extensions/prompt-export.ts
@@ -29,6 +30,7 @@
 !extensions/subagent.ts
 !extensions/background-service-tier.ts
 !extensions/xiaohongshu.ts
+!extensions/nvim-context.ts
 !skills/
 !skills/external-agents/
 !skills/external-agents/SKILL.md

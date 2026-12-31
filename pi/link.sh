@@ -6,6 +6,10 @@ pi_config_target=${PI_CODING_AGENT_DIR:-"$HOME/.pi/agent"}
 # Settings files are merged into local writable copies; the rest are symlinked.
 pi_config_merged="settings.json web-search.json models.json claude-bridge.json"
 pi_config_linked="AGENTS.md extensions/base-prompt.ts extensions/prompt-export.ts extensions/recap.ts extensions/paste-image.ts extensions/turn-time.ts extensions/idle-notify.ts extensions/subagent.ts extensions/background-service-tier.ts skills/external-agents/SKILL.md skills/external-agents/claude-progress.py"
+# nvim-context looks for Neovim's sockets where macOS puts them; the server does not have it for now.
+if [ "$(uname -s)" = Darwin ]; then
+  pi_config_linked="$pi_config_linked extensions/nvim-context.ts"
+fi
 # The HTML page skill drives a separate checkout (see README); link it only on machines that have one.
 pi_html_tool=$HOME/.local/share/answer-me-with-html/skills/answer-me-with-html/scripts/am.mjs
 if [ -f "$pi_html_tool" ]; then
