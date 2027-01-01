@@ -8,6 +8,7 @@
  * - read: read, grep, find, ls, plus bash inside an OS sandbox (sandbox-exec on macOS, bubblewrap on
  *   Linux) that can write only the child's own directory and the temp dirs.
  * - write: Pi's seven built-in tools, unrestricted, in the parent's working directory.
+ * A read child can only start or resume read children of its own.
  * Both also get pi-web-access's web tools when the parent has them. Retries back off like the parent's,
  * with jitter, so parallel children spread out.
  *
@@ -64,6 +65,7 @@ interface Billed {
 }
 export interface Options {
   depth: number;
+  parentTools?: Tier;
   root: string;
   models: typeof MODELS;
   /** One queue per level, shared by every instance in this process. */
@@ -225,6 +227,8 @@ async function close(session: AgentSession): Promise<void> {
 
 export function subagents(options: Options) {
   const { depth, root, models } = options;
+  const canWrite = depth === 0 || options.parentTools === "write";
+  const tiers: Tier[] = canWrite ? ["read", "write"] : ["read"];
   const sandbox = options.sandbox ?? ((command, work) => sandboxCommand(command, work));
   return function register(pi: ExtensionAPI): void {
     const children = new Map<string, Child>();
@@ -243,19 +247,23 @@ export function subagents(options: Options) {
       const { dir, file: parentFile } = home(ctx);
       const file = parentFile ? join(dir, `${id}.jsonl`) : undefined;
       if (!task && !(file && existsSync(file))) throw new Error(`没有编号为 ${id} 的子代理`);
-      const work = join(dir, id);
-      mkdirSync(work, { recursive: true });
       const manager = file ? SessionManager.open(file, dir, ctx.cwd) : SessionManager.inMemory(ctx.cwd);
       let choice: Choice;
       if (task) {
         const name = task.model ?? "flash";
         choice = { model: name, thinking: task.thinking ?? models[name]?.thinking, tools: task.tools ?? "read" };
-        const header = manager.getHeader();
-        if (header && parentFile) header.parentSession = parentFile;
-        manager.appendCustomEntry(ENTRY, choice);
       } else {
         const entry = manager.getEntries().find((item) => item.type === "custom" && item.customType === ENTRY);
         choice = (entry as { data?: Choice } | undefined)?.data ?? { model: "flash", tools: "read" };
+      }
+      // Check the effective tier, including follow-ups of sessions saved before permission inheritance.
+      if (!tiers.includes(choice.tools)) throw new Error("当前代理无权启动或继续该权限档位的子代理");
+      const work = join(dir, id);
+      mkdirSync(work, { recursive: true });
+      if (task) {
+        const header = manager.getHeader();
+        if (header && parentFile) header.parentSession = parentFile;
+        manager.appendCustomEntry(ENTRY, choice);
       }
       const target = models[choice.model]?.model ?? (task ? undefined : RETIRED[choice.model]);
       const slash = target?.indexOf("/") ?? -1;
@@ -279,7 +287,7 @@ export function subagents(options: Options) {
               },
             }));
           }
-          if (depth + 1 < MAX_DEPTH) subagents({ ...options, depth: depth + 1 })(api);
+          if (depth + 1 < MAX_DEPTH) subagents({ ...options, depth: depth + 1, parentTools: choice.tools })(api);
         }],
         appendSystemPrompt: [childNote(choice.tools, work, ctx.cwd)],
       });
@@ -304,8 +312,9 @@ export function subagents(options: Options) {
           task: Type.String({ description: "Complete instructions; the subagent sees nothing of this conversation" }),
           model: Type.Optional(StringEnum(Object.keys(models), { description: "Default flash (cheap); astra is stronger" })),
           thinking: Type.Optional(StringEnum(["low", "medium", "high", "xhigh", "max"])),
-          tools: Type.Optional(StringEnum(["read", "write"], { description: "read (default): read tools, web, and "
-            + "bash sandboxed to its own empty directory, e.g. for git clone. write: may edit the working directory" })),
+          tools: Type.Optional(StringEnum(tiers, { description: "read (default): read tools, web, and "
+            + "bash sandboxed to its own empty directory, e.g. for git clone."
+            + (canWrite ? " write: may edit the working directory" : "") })),
           followUp: Type.Optional(Type.String({ description: "Only to continue a subagent from an earlier result: "
             + "its id, e.g. a1. It keeps its model, tools and context. Omit for a new subagent" })),
         }), { minItems: 1 }),

@@ -63,8 +63,8 @@ function parent({ limits = [ext.limiter(4), ext.limiter(4)], sandbox = (command)
   const records = []; // what pi.appendUsage was given
   const ctx = { cwd, sessionManager, modelRegistry: { runtime, find: (provider, id) => runtime.getModel(provider, id) },
     ui: { notify: (message, level) => notices.push([message, level]) } };
-  const options = { depth: 0, root, models: MODELS, limits, sandbox };
-  const load = () => {
+  const load = (parentTools) => {
+    const options = { depth: parentTools ? 1 : 0, parentTools, root, models: MODELS, limits, sandbox };
     const tools = new Map();
     const handlers = new Map();
     const commands = new Map();
@@ -279,6 +279,38 @@ test("a child can start its own children, but they cannot go deeper", async () =
   assert.equal(result.usage, undefined);
   assert.deepEqual(p.records.map(({ model, note, usage }) => [model, note, usage.totalTokens]),
     [["fast", "a1", tokens(child) + tokens(grandchild)]]); // the child's two replies and the grandchild's one
+});
+
+test("a read parent cannot request or reopen a write child, even when bypassing the tool schema", async () => {
+  const requests = script(({ text }) => `answer: ${text}`);
+  const p = parent();
+  const writer = p.load("write");
+  const first = await writer.call([{ task: "before", tools: "write" }]);
+  assert.equal(first.isError, false);
+  await writer.fire("session_shutdown", { reason: "quit" });
+  // Simulate a read parent with a write child saved under the previous policy.
+  const reader = p.load("read");
+  assert.deepEqual(reader.tools.get("subagent").parameters.properties.tasks.items.properties.tools.enum, ["read"]);
+  const refused = await reader.call([{ task: "new", tools: "write" }, { task: "resume", followUp: "a1", tools: "read" }]);
+  assert.equal(refused.isError, true);
+  assert.equal(refused.content[0].text.match(/无权启动或继续/g)?.length, 2);
+  assert.deepEqual(requests.map(({ text }) => text), ["before"]);
+});
+
+test("only a write child can delegate a write task to the next level", async () => {
+  const requests = script(({ text, role }) => {
+    if (role === "user" && text === "delegate") {
+      return ai.fauxAssistantMessage(ai.fauxToolCall("subagent", { tasks: [{ task: "leaf", tools: "write" }] }));
+    }
+    return role === "toolResult" ? `got: ${text}` : `answer: ${text}`;
+  });
+  const { call } = parent().load();
+  const read = await call([{ task: "delegate" }]);
+  assert.match(read.content[0].text, /got:/);
+  assert.ok(!requests.some(({ text }) => text === "leaf"));
+  const write = await call([{ task: "delegate", tools: "write" }]);
+  assert.match(write.content[0].text, /answer: leaf/);
+  assert.ok(requests.find(({ text }) => text === "leaf").tools.includes("write"));
 });
 
 test("the read tier's bash runs through the sandbox and refuses to run without one; the write tier's does not", async () => {
