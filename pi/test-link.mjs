@@ -8,6 +8,7 @@ import test from "node:test";
 
 const config = dirname(fileURLToPath(import.meta.url));
 const LINKED = ["AGENTS.md", "extensions/base-prompt.ts", "extensions/prompt-export.ts", "extensions/recap.ts", "extensions/paste-image.ts", "extensions/turn-time.ts", "extensions/idle-notify.ts", "extensions/subagent.ts", "extensions/background-service-tier.ts", "skills/external-agents/SKILL.md", "skills/external-agents/claude-progress.py", ...(process.platform === "darwin" ? ["extensions/nvim-context.ts"] : [])];
+const ARCHIFY = "skills/archify/SKILL.md";
 const HTML_SKILL = "skills/html-page/SKILL.md";
 const LAST30DAYS = ["skills/last30days/SKILL.md", "prompts/last30days.md"];
 const XIAOHONGSHU = "extensions/xiaohongshu.ts";
@@ -22,10 +23,11 @@ function fixture(t) {
   mkdirSync(join(source, "extensions"));
   mkdirSync(join(source, "patches"));
   mkdirSync(join(source, "skills/external-agents"), { recursive: true });
+  mkdirSync(join(source, "skills/archify"));
   mkdirSync(join(source, "skills/html-page"));
   mkdirSync(join(source, "skills/last30days"));
   mkdirSync(join(source, "prompts"));
-  for (const file of ["patches/statusline-today-cost.patch", "link.sh", "apply-settings.mjs", "settings.json", "AGENTS.md", "web-search.json", "models.json", "claude-bridge.json", HTML_SKILL, ...LAST30DAYS, XIAOHONGSHU, ...LINKED.slice(1)]) {
+  for (const file of ["patches/statusline-today-cost.patch", "link.sh", "apply-settings.mjs", "settings.json", "AGENTS.md", "web-search.json", "models.json", "claude-bridge.json", ARCHIFY, HTML_SKILL, ...LAST30DAYS, XIAOHONGSHU, ...LINKED.slice(1)]) {
     copyFileSync(join(config, file), join(source, file));
   }
   const settings = join(target, "settings.json");
@@ -74,19 +76,31 @@ test("fresh deployment and repeated application are idempotent", (t) => {
   assert.equal(existsSync(`${f.settings}.before-dotfiles.bak`), false);
 });
 
-test("the HTML page skill is linked only on a machine that has its tool", (t) => {
+test("archify is linked where it is installed, and html-page only where archify is missing", (t) => {
+  const install = (f, tool) => {
+    const file = join(f.home, ".local/share", tool);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "");
+  };
+  const htmlTool = "answer-me-with-html/skills/answer-me-with-html/scripts/am.mjs";
   const f = fixture(t);
   const without = f.run();
   success(without);
-  assert.match(without.stdout, /html-page skill left out/);
-  assert.equal(existsSync(join(f.target, HTML_SKILL)), false);
-  const tool = join(f.home, ".local/share/answer-me-with-html/skills/answer-me-with-html/scripts/am.mjs");
-  mkdirSync(dirname(tool), { recursive: true });
-  writeFileSync(tool, "");
-  const installed = f.run();
-  success(installed);
-  assert.doesNotMatch(installed.stdout, /html-page skill left out/);
+  assert.match(without.stdout, /archify skill left out/);
+  for (const skill of [ARCHIFY, HTML_SKILL]) assert.equal(existsSync(join(f.target, skill)), false);
+  install(f, htmlTool);
+  const html = f.run();
+  success(html);
+  assert.doesNotMatch(html.stdout, /archify skill left out/);
   assert.equal(readlinkSync(join(f.target, HTML_SKILL)), join(f.source, HTML_SKILL));
+  assert.equal(existsSync(join(f.target, ARCHIFY)), false);
+
+  const both = fixture(t);
+  install(both, htmlTool);
+  install(both, "archify/bin/archify.mjs");
+  success(both.run());
+  assert.equal(readlinkSync(join(both.target, ARCHIFY)), join(both.source, ARCHIFY));
+  assert.equal(existsSync(join(both.target, HTML_SKILL)), false);
 });
 
 test("the last30days skill and command are linked only on a machine that has its checkout", (t) => {

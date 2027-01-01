@@ -22,7 +22,8 @@
 | `extensions/nvim-context.ts` | 全局扩展：发消息时自动附上 Neovim 光标所在的文件和行；`/nvim` 开关，状态栏显示 `[nvim]`；只在 macOS 上链接（见下文） |
 | `extensions/xiaohongshu.ts` | 全局扩展：`xiaohongshu_search`、`xiaohongshu_note` 两个工具，经本机的 xiaohongshu-mcp 服务搜小红书、读笔记，图片按需取回；只在提到小红书或 last30days 的聊天里加载；本机所有 Pi 进程共用排队，同时最多 2 个请求；只在装了服务的机器上链接（见下文） |
 | `skills/external-agents/` | 全局 skill：用户点名时把任务交给本机的 Codex（`codex exec`）或 Claude Code（`claude -p`），需要时让它们自己开子代理；`claude-progress.py` 把 Claude Code 的运行过程显示成每个子代理一行（见下文） |
-| `skills/html-page/` | 全局 skill：用户点名时把这一次的回答做成一页带图表的 HTML 页面（answer-me-with-html）；只在装了它的机器上链接（见下文） |
+| `skills/archify/` | 全局 skill：用户点名时把系统、流程或代码仓库画成可交互的图，或把这一次的回答做成一页 HTML（archify）；只在装了它的机器上链接（见下文） |
+| `skills/html-page/` | 暂停使用，先由 archify 代替：用户点名时把回答做成一页 HTML（answer-me-with-html）；只在没有 archify、装了它的机器上链接（见下文） |
 | `skills/last30days/`、`prompts/last30days.md` | 全局 skill 和 `/last30days` 命令：用户点名时调研一个话题最近 30 天的讨论（last30days）；只在装了它的机器上链接（见下文） |
 | `link.sh` | 部署入口：合并设置、搜索配置、模型覆盖和 Claude 桥接设置，链接协作约定、扩展和 skill |
 | `apply-settings.mjs` | 将仓库偏好合并到本机可写的 `settings.json`、`web-search.json`、`models.json` 与 `claude-bridge.json`，保留本机状态 |
@@ -152,7 +153,39 @@ Pi 自带的 `Ctrl+V` 会把剪贴板里的图片存成临时文件，再把路�
 - **Codex 的模型**（2026-12-12）：默认从 `gpt-6.1-sol` 换成 `gpt-6.3-astra`（effort high），最难的活把 effort 提到 `xhigh`，不再换用 `gpt-6-astra`。主机的 Codex（npm 全局安装，前缀 `~/.local`）同日从 0.164.0 升到 0.177.3，与 Mac 相同：升级前用它跑 `gpt-6.3-astra` 直接失败（exit 1），升级后两台机器各发一条 `gpt-6.3-astra` high 请求都正常回答。
 - **测试留下的记录**：两个 CLI 的会话默认都会保存，会出现在 Codex 和 Claude Code 各自的历史里；Codex 每个子代理单独存一份，`codex delete --force <id>` 删父会话时一起删掉，Claude Code 用 `claude purge <运行目录>/work`。
 
+### 画图和 HTML 页面（archify）
+
+`skills/archify/SKILL.md` 是一个 skill：用户明确要求时，主代理用 [archify](https://github.com/tt-a1i/archify) 把系统、流程或代码仓库画成一张可交互的图（"用 archify 画一下"），或把这一次的回答做成一页 HTML（"做成一页"）。模型只写一份 JSON 或 Markdown 稿件，排版、画图和检查由它的命令行工具完成。平时只占 skill 清单里的一行说明（117 个字符）。2027-01-01 起先用它代替下一节的 html-page，试用。
+
+- **为什么不直接装上游的 skill**：它自带的说明约 590 个字符，默认还会主动提议做页面、诊断仓库。所以上游放在 skill 目录之外、文件不改，由这个 skill 指过去，并改掉几条：
+  - 只在用户点名时用。说画图就只出图，说做成一页才出页面。
+  - 文字回复要写全，不是上游要求的一两行：learn 的整理和聊天搜索读不到网页里的内容。
+  - 文件都放进 `~/Documents/Archify/`，不落在聊天所在的目录。上游默认写进当前目录的 `.archify/`。
+- **只在有浏览器的机器上装**：检查图要用本机的 Chrome（临时 profile，不碰日常的登录，用完就关），成品也在本机打开。`link.sh` 找不到它时不链接这个 skill。在 Mac 上安装（用发布包；仓库检出有 146 MB）：
+
+  ```sh
+  gh release download v3.5.0 --repo tt-a1i/archify --pattern archify.zip --dir /tmp
+  shasum -a 256 /tmp/archify.zip   # beaf5f36a6d929fcc8bde223c71ead1480236e4d7345e633d905bf366fa7d1cc
+  unzip -q /tmp/archify.zip -d ~/.local/share
+  sh link.sh
+  ```
+
+- **版本固定在 v3.5.0**：它以用户权限运行，上游更新很快。skill 让每条命令带上 `ARCHIFY_UPDATE_CHECK_DISABLED=1`；不带时它每天向 archify.si 查一次新版本，不发送别的内容。要更新时换掉整个目录，再看一遍上游 `SKILL.md` 的改动是否还和上面几条对得上。
+- **数据**：每次一个目录，一张图约 1 MB，一页约 5 MB（大半是检查记录），不自动清理。成品是不加载外部内容的 HTML 文件。读仓库时的索引缓存在 `~/.cache/archify/`，可以随时删。
+- **换回 html-page**：删掉 archify 和它的链接，再运行 `sh link.sh`，html-page 就会重新链接上：
+
+  ```sh
+  rm -r ~/.local/share/archify ~/.pi/agent/skills/archify
+  ```
+
+- **实测**（2027-01-01，Mac 的 learn 终端聊天，`/temp` 会话，gpt-6.3-astra high）：
+  - 说"用 archify 画一下浏览器第一次打开 HTTPS 网站时，TCP 握手和 TLS 1.3 握手的先后顺序"：先读这个 skill，再读上游的 `SKILL.md` 和画图说明，图一次通过检查，在浏览器里打开。文字回复照常讲完整个过程，最后一行是链接。整轮 62 秒。
+  - 接着问 TLS 1.2 多几个来回，没提图：照常用文字回答，16 秒。
+  - 说"把 learn 这个仓库里临时会话（/temp）从标记到凌晨删除的过程做成一页"，没提 archify：读了源码，做出 5 个面板的页面，每条出处固定到提交和行号。第一次检查发现图里的字小于 10 像素，改一次后通过。整轮 111 秒，仓库里没有留下文件。
+
 ### HTML 页面（answer-me-with-html）
+
+**暂停使用**（2027-01-01 起）：先只用上一节的 archify。上游的检出和这个 skill 都还在，换回来的办法见上一节。
 
 `skills/html-page/SKILL.md` 是一个 skill：用户明确要求（"用 HTML 讲""做成页面"）时，主代理用 [answer-me-with-html](https://github.com/QingYunA/answer-me-with-html) 把这一次的回答做成一页带时序图、流程图和表格的 HTML，在浏览器里打开。模型只写一份 Markdown 稿件，排版和画图由它的命令行工具完成。平时只占 skill 清单里的一行说明（288 个字符）。
 
@@ -277,7 +310,7 @@ Fast 使用社区 [pi-gpt-fast-extension](https://github.com/dingdinglz/pi-gpt-f
 
 `background-service-tier.ts` 对非 TUI 的 OpenAI 请求（print、JSON、RPC）明确设置 `service_tier: "default"`，包括 learn 的摘要、选材与阅读加工；不会修改 Fast 状态文件。learn 的手机聊天例外：它以 RPC 模式运行、对面是人，进程带 `LEARN_MANUAL_SESSION=1`，和终端一样沿用 `/fast`。社区插件尊重已有 `service_tier`，因此无论这两个扩展的加载顺序如何，后台都保持普通档位。learn 的整理不加载全局插件，不读取 Fast 开关；recap 用 runtime 直接调用，子代理的会话不加载全局扩展，都不经过社区插件。
 
-不额外安装搜索 MCP、多代理插件或长期记忆系统（子代理用上面自写的扩展）；不创建固定 Chat / Work 工作目录。模型与推理强度按下方轮换列表设置。提示词模板只有 last30days 的 `/last30days`；自带的 skill 只有上面的外部代理、HTML 页面和 last30days。
+不额外安装搜索 MCP、多代理插件或长期记忆系统（子代理用上面自写的扩展）；不创建固定 Chat / Work 工作目录。模型与推理强度按下方轮换列表设置。提示词模板只有 last30days 的 `/last30days`；自带的 skill 只有上面的外部代理、archify 和 last30days（html-page 暂停）。
 
 ## 本机使用
 

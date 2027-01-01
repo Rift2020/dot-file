@@ -10,12 +10,16 @@ pi_config_linked="AGENTS.md extensions/base-prompt.ts extensions/prompt-export.t
 if [ "$(uname -s)" = Darwin ]; then
   pi_config_linked="$pi_config_linked extensions/nvim-context.ts"
 fi
-# The HTML page skill drives a separate checkout (see README); link it only on machines that have one.
+# archify draws diagrams and HTML pages from its own folder (see README). It stands in for the html-page skill
+# for now, so html-page is linked only where archify is missing and its own checkout exists.
+pi_archify=$HOME/.local/share/archify/bin/archify.mjs
 pi_html_tool=$HOME/.local/share/answer-me-with-html/skills/answer-me-with-html/scripts/am.mjs
-if [ -f "$pi_html_tool" ]; then
+if [ -f "$pi_archify" ]; then
+  pi_config_linked="$pi_config_linked skills/archify/SKILL.md"
+elif [ -f "$pi_html_tool" ]; then
   pi_config_linked="$pi_config_linked skills/html-page/SKILL.md"
 else
-  printf 'Not installed, html-page skill left out: %s\n' "$pi_html_tool"
+  printf 'Not installed, archify skill left out: %s\n' "$pi_archify"
 fi
 # last30days also drives a separate checkout (see README): link its skill and /last30days only where it exists.
 pi_last30days=$HOME/.local/share/last30days-skill/skills/last30days/SKILL.md
