@@ -39,7 +39,7 @@ export default function basePrompt(pi: ExtensionAPI): void {
     if (prompt !== undefined) return { systemPrompt: prompt };
     if (!options.customPrompt && !warned) {
       warned = true;
-      ctx.ui.notify("base-prompt：Pi 默认身份句已变化，本次未替换；请更新 ~/.config/dot-file/pi/extensions/base-prompt.ts。", "warning");
+      ctx.ui.notify("base-prompt：Pi 默认身份句已变化，本次未替换；请更新 dotfiles 仓库中的 pi/extensions/base-prompt.ts。", "warning");
     }
   });
 }

@@ -33,10 +33,13 @@ function fixture(t) {
   const settings = join(target, "settings.json");
   return {
     source, target, settings, home,
-    run(destination = target) {
-      return spawnSync("sh", [join(source, "link.sh")], {
+    run(destination = target, ...args) {
+      const result = spawnSync("sh", [join(source, "link.sh"), ...args], {
+        timeout: 10_000,
         encoding: "utf8", env: { ...process.env, HOME: home, PI_CODING_AGENT_DIR: destination },
       });
+      if (result.error) throw result.error;
+      return result;
     },
     read() { return JSON.parse(readFileSync(settings, "utf8")); },
   };
@@ -45,6 +48,25 @@ function fixture(t) {
 function success(result) {
   assert.equal(result.status, 0, result.stderr);
 }
+
+test("--list reports only applicable resources and invalid options never deploy", (t) => {
+  const f = fixture(t);
+  const expected = ["settings.json", "web-search.json", "models.json", "claude-bridge.json"]
+    .map((file) => `merge ${file}`).concat(LINKED.map((file) => `link ${file}`));
+  function list() {
+    const result = f.run(f.target, "--list");
+    success(result);
+    return result.stdout.trimEnd().split("\n");
+  }
+  assert.deepEqual(list(), expected);
+  const service = join(f.home, ".local/share/xiaohongshu-mcp/xiaohongshu-mcp");
+  mkdirSync(dirname(service), { recursive: true });
+  writeFileSync(service, "");
+  assert.deepEqual(list(), [...expected, `link ${XIAOHONGSHU}`]);
+  assert.equal(f.run(f.target, "--unknown").status, 2);
+  assert.equal(f.run(f.target, "--list", "extra").status, 2);
+  assert.equal(existsSync(f.target), false);
+});
 
 test("fresh deployment and repeated application are idempotent", (t) => {
   const f = fixture(t);
@@ -73,6 +95,16 @@ test("fresh deployment and repeated application are idempotent", (t) => {
   assert.equal(statSync(f.settings).mtimeMs, before);
   assert.equal(statSync(search).mtimeMs, searchBefore);
   assert.equal(statSync(models).mtimeMs, modelsBefore);
+  assert.equal(existsSync(`${f.settings}.before-dotfiles.bak`), false);
+});
+
+test("trailing slashes and dot components resolve to the same deployment", (t) => {
+  const f = fixture(t);
+  success(f.run(`${f.target}/`));
+  const before = statSync(f.settings).mtimeMs;
+  success(f.run(`${f.target}/.///`));
+  assert.equal(statSync(f.settings).mtimeMs, before);
+  assert.equal(readlinkSync(join(f.target, "skills/external-agents/SKILL.md")), join(f.source, "skills/external-agents/SKILL.md"));
   assert.equal(existsSync(`${f.settings}.before-dotfiles.bak`), false);
 });
 

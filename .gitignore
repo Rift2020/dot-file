@@ -1,5 +1,8 @@
 /*
 !.gitignore
+!/README.md
+!/bootstrap.sh
+!/check.sh
 !/zsh
 /zsh/.zshrc.zwc
 /zsh/local.zsh
@@ -7,6 +10,7 @@
 nvim/lazy-lock.json
 !/nixos
 !/alacritty
+/alacritty/*.bak
 !/kitty
 !/tmux
 !/pi

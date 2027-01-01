@@ -365,7 +365,7 @@ pi install git:github.com/dingdinglz/pi-gpt-fast-extension@0f635deed0e1d6af27710
 sh ~/.config/pi/link.sh   # 装好插件后再运行一次，给状态栏打补丁
 ```
 
-上面的命令假定 dotfiles 已放到 `~/.config`；其他位置可以直接运行该位置的 `pi/link.sh`。目标默认是 `~/.pi/agent`，可通过 `PI_CODING_AGENT_DIR` 指定。Linux 按同样步骤独立安装、部署和登录；部署测试目前在 macOS 上运行。
+上面的命令假定已用仓库根目录的 `bootstrap.sh` 把 `~/.config/pi` 链接到仓库。也可以直接运行 `sh ~/code/dotfiles/pi/link.sh`。目标默认是 `~/.pi/agent`，可通过 `PI_CODING_AGENT_DIR` 指定。用 `sh pi/link.sh --list` 可从仓库根目录只读查看本机要合并和链接的文件。Linux 按同样步骤独立安装、部署和登录。
 
 ### 偏好与本机状态分离
 
