@@ -20,11 +20,11 @@
 #     "${XDG_DATA_HOME:-$HOME/.local/share}/zsh/antidote"
 
 # Some tools explicitly source ~/.zshrc. Keep repeated loads harmless.
-[[ -n ${_RIFT_ZSHRC_LOADED:-} ]] && return
+[[ -n ${_RIFT_ZSHRC_LOADED:-} ]] && return 0
 typeset -g _RIFT_ZSHRC_LOADED=1
 
 # Only interactive shells need prompt, completion, plugins, and key bindings.
-[[ -o interactive ]] || return
+[[ -o interactive ]] || return 0
 
 typeset -U path PATH fpath
 
@@ -406,4 +406,6 @@ if _rift_is_human_tty; then
 fi
 
 # Optional machine-local overrides (gitignored).
-[[ -r "$ZSH_CONFIG_DIR/local.zsh" ]] && source "$ZSH_CONFIG_DIR/local.zsh"
+if [[ -r "$ZSH_CONFIG_DIR/local.zsh" ]]; then
+  source "$ZSH_CONFIG_DIR/local.zsh"
+fi
